@@ -26,7 +26,7 @@ backend/
 │   │   ├── ai_optimization_service.py  # DuckDB aggregation, filtering, prompt builder
 │   │   ├── compute_service.py          # LLM → DuckDB SQL code-gen + safe execution
 │   │   ├── search_service.py           # Redis inverted index (Polars-based)
-│   │   ├── openai_service.py           # OpenAI streaming with retry
+│   │   ├── openai_service.py           # Per-request model discovery and chat
 │   │   ├── cache_service.py            # Redis caching layer
 │   │   └── cost_service.py             # Token cost tracking
 │   ├── api/
@@ -74,7 +74,7 @@ This backend uses **Polars** and **DuckDB** instead of Pandas/NumPy for dramatic
 - Python 3.11+
 - PostgreSQL (local or Supabase)
 - Redis (local or Upstash)
-- OpenAI API key (or compatible: Groq, Gemini, Ollama)
+- Personal model provider key for chat only
 
 ### Steps
 
@@ -116,7 +116,6 @@ Swagger docs at: `http://localhost:8000/docs`
 |----------|-------------|
 | `DATABASE_URL` | Supabase PostgreSQL connection string (Transaction pooler, port 6543) |
 | `REDIS_URL` | Upstash Redis URL (starts with `rediss://`) |
-| `OPENAI_API_KEY` | OpenAI or compatible API key |
 | `SUPABASE_URL` | Project origin for signing keys and account deletion |
 | `SUPABASE_JWT_SECRET` | Legacy HS256 projects only |
 | `SUPABASE_SERVICE_ROLE_KEY` | Account deletion, server only |
@@ -125,8 +124,8 @@ Swagger docs at: `http://localhost:8000/docs`
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OPENAI_BASE_URL` | *(none)* | Override for Groq/Gemini/Ollama |
-| `MODEL_NAME` | `gpt-4o-mini` | LLM model identifier |
+| `CORS_ORIGINS` | JetContext production and local Vite | Allowed browser origins |
+| `DATABASE_CA_FILE` | System trust store | Additional database CA path |
 | `MAX_UPLOAD_MB` | `500` | Maximum CSV upload size in MB |
 | `CACHE_TTL_SECONDS` | `3600` | Redis cache TTL |
 | `PORT` | `8000` | Server port |
@@ -181,45 +180,19 @@ Apply that final section in a staging database before production. It enables row
 
 ---
 
-## 🤖 5. LLM Setup (OpenAI, Gemini, Groq, Ollama)
+## 5. User-provided AI credentials
 
-This backend supports any OpenAI-compatible API. You can switch providers just by changing `.env` variables.
+Each signed-in user opens **AI settings**, chooses OpenAI, Groq, Gemini or DeepSeek, enters a personal API key, loads models and selects a text chat model. The key needs permission to list models and run chat completions. Listed models may include models that cannot process chat requests.
 
-### Option A: OpenAI (Standard)
-```env
-OPENAI_API_KEY=sk-proj-xxxxxxxxxxxx
-# Leave OPENAI_BASE_URL commented out
-MODEL_NAME=gpt-4o-mini
-```
+The browser sends the key to FastAPI over HTTPS in the `X-AI-Key` header only for model discovery and chat. The API uses fixed provider endpoints and sends the key to that provider. SQL generation and streaming use the same request credentials. Questions, answers and dataset metadata are saved as usual. Provider keys are excluded from the database, Redis, prompts and application logs. Provider charges vary. Token cost estimates use the configured rates, not the provider's invoice.
 
-### Option B: Groq (Free & Fast)
-1. Get a free API Key from [console.groq.com](https://console.groq.com).
-2. Set in `.env`:
-   ```env
-   OPENAI_API_KEY=gsk_your_groq_key_here
-   OPENAI_BASE_URL=https://api.groq.com/openai/v1
-   MODEL_NAME=llama3-70b-8192
-   ```
+### Upgrading an existing deployment
 
-### Option C: Gemini (Free Tier)
-1. Get a free API Key from [aistudio.google.com](https://aistudio.google.com).
-2. Set in `.env`:
-   ```env
-   OPENAI_API_KEY=your_gemini_key_here
-   OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
-   MODEL_NAME=gemini-1.5-flash
-   ```
-
-### Option D: Local LLM (Ollama)
-1. Install [Ollama](https://ollama.com) and run `ollama run llama3`.
-2. Set in `.env`:
-   ```env
-   OPENAI_API_KEY=ollama
-   OPENAI_BASE_URL=http://localhost:11434/v1
-   MODEL_NAME=llama3
-   ```
-
----
+1. Remove `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `MODEL_NAME` from the deployment. Revoke the old shared API key if no other application needs it. Check the provider usage history.
+2. Deploy FastAPI before the frontend. Keep `VITE_API_URL` on the trusted HTTPS backend. Redact `Authorization`, `apikey` and `X-AI-Key` in proxy logs and monitoring tools. Avoid logging request bodies.
+3. Set `CORS_ORIGINS` to the exact frontend origins, separated by commas. For production use `https://jetcontext.vercel.app`. Only add preview domains you control.
+4. Remote database TLS is verified. If the database uses a private CA, mount its CA certificate and set `DATABASE_CA_FILE` to the file path. Verify database connectivity via `/health` before rollout.
+5. Verify account access with a limited provider key. Disconnect it and confirm that CSV profiles remain available but chat asks for a key.
 
 ## 🧪 6. Testing
 
@@ -240,13 +213,9 @@ curl -X POST http://localhost:8000/api/upload \
   -F "file=@sample_data.csv"
 ```
 
-### Test Query Streaming (SSE)
-```bash
-curl -N -X POST http://localhost:8000/api/dataset/DATASET_UUID/query \
-  -H "Authorization: Bearer YOUR_SUPABASE_JWT" \
-  -H "Content-Type: application/json" \
-  -d '{"question": "What are the top 5 values in the revenue column?"}'
-```
+### Test query streaming
+
+From **AI settings**, load models and choose a chat model. Then open a dataset and ask a question. Both `POST /api/ai/models` and the query endpoint require the user's Supabase bearer token, `X-AI-Provider` and `X-AI-Key` headers. The query endpoint also requires `X-AI-Model` and a JSON body containing `question`. Never include keys in URLs or shell history.
 
 You will see Server-Sent Events streaming back:
 ```
@@ -280,12 +249,9 @@ data: {"prompt_tokens": 1200, "completion_tokens": 150, "total_tokens": 1350, "s
 5. Add **Environment Variables** in "Environment" tab:
    - `DATABASE_URL`
    - `REDIS_URL`
-   - `OPENAI_API_KEY`
-   - `OPENAI_BASE_URL` (Optional, if using Groq/Gemini)
    - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`
    - `SUPABASE_JWT_SECRET` for legacy HS256 projects only
    - `UPLOAD_DIR` pointing to persistent storage so uploaded CSVs survive restarts
-   - `MODEL_NAME` (e.g., `gpt-4o-mini`, `llama3-70b-8192`)
    - `MAX_UPLOAD_MB` = `500`
    - `CACHE_TTL_SECONDS` = `3600`
    - `DUCKDB_MEMORY_LIMIT` = `256MB`
@@ -322,6 +288,7 @@ curl https://your-service.onrender.com/health
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `GET` | `/health` | No | Health check |
+| `POST` | `/api/ai/models` | Yes | List models for a personal provider key |
 | `POST` | `/api/upload` | Yes | Upload & profile CSV |
 | `GET` | `/api/datasets` | Yes | List user datasets |
 | `GET` | `/api/datasets/{id}/profile` | Yes | Get dataset profile |

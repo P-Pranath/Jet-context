@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import health, query, upload, account
+from app.api import health, query, upload, account, provider
 from app.core.config import get_settings
 
 # ─── Logging ────────────────────────────────────────────────────
@@ -20,6 +20,9 @@ logging.basicConfig(
 logger = logging.getLogger("jetcontext")
 
 settings = get_settings()
+# Avoid client debug traces containing provider responses and request details.
+for client_logger in ("openai", "httpx", "httpcore"):
+    logging.getLogger(client_logger).setLevel(logging.WARNING)
 
 
 # ─── Lifecycle ──────────────────────────────────────────────────
@@ -29,22 +32,6 @@ async def lifespan(app: FastAPI):
     os.makedirs(settings.upload_dir, exist_ok=True)
     logger.info("JetContext API starting on port %s", settings.port)
     logger.info("Max Upload: %sMB | Cache TTL: %ss", settings.max_upload_mb, settings.cache_ttl_seconds)
-
-    # ── Diagnostic: log DATABASE_URL components ──
-    from urllib.parse import urlparse
-    parsed = urlparse(settings.database_url)
-    logger.info("DB DIAGNOSTIC: scheme=%s user=%s host=%s port=%s dbname=%s",
-                parsed.scheme, parsed.username, parsed.hostname, parsed.port, parsed.path)
-
-    # ── Diagnostic: test DB connection ──
-    try:
-        from sqlalchemy import text
-        from app.core.database import async_session_factory
-        async with async_session_factory() as session:
-            await session.execute(text("SELECT 1"))
-            logger.info("DB DIAGNOSTIC: Connection successful!")
-    except Exception as exc:
-        logger.error("DB DIAGNOSTIC: Connection FAILED: %s: %s", type(exc).__name__, exc)
 
     yield
     logger.info("JetContext API shutting down")
@@ -60,20 +47,12 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# ─── CORS ───────────────────────────────────────────────────────
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 
 # ─── Global Exception Handler ──────────────────────────────────
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("Unhandled exception: %s", exc)
+    logger.error("Unhandled exception: %s", type(exc).__name__)
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Internal server error"},
@@ -88,7 +67,7 @@ _rate_limit_store: dict[str, list[float]] = {}
 async def rate_limit_middleware(request: Request, call_next):
     import time
 
-    if request.url.path.startswith("/docs") or request.url.path.startswith("/openapi") or request.url.path == "/health":
+    if request.method == "OPTIONS" or request.url.path.startswith("/docs") or request.url.path.startswith("/openapi") or request.url.path == "/health":
         return await call_next(request)
 
     client_ip = request.client.host if request.client else "unknown"
@@ -111,7 +90,14 @@ async def rate_limit_middleware(request: Request, call_next):
     return await call_next(request)
 
 
-# ─── Routes ─────────────────────────────────────────────────────
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip().rstrip("/") for origin in settings.cors_origins.split(",") if origin.strip()],
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-AI-Provider", "X-AI-Key", "X-AI-Model"],
+)
+
+app.include_router(provider.router)
 app.include_router(health.router)
 app.include_router(upload.router)
 app.include_router(query.router)

@@ -129,7 +129,7 @@ async def index_chunk(
         return indexed
 
     except Exception as exc:
-        logger.error("Failed to index chunk for dataset %s at offset %d: %s", dataset_id, offset, exc)
+        logger.error("Failed to index chunk for dataset %s at offset %d: %s", dataset_id, offset, type(exc).__name__)
         return 0
 
 
@@ -192,5 +192,5 @@ async def search_dataset(dataset_id: str, query: str, limit: int = 15) -> List[D
         return found_rows
 
     except Exception as exc:
-        logger.error("Search failed for dataset %s: %s", dataset_id, exc)
+        logger.error("Search failed for dataset %s: %s", dataset_id, type(exc).__name__)
         return []

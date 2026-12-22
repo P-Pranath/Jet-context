@@ -1,3 +1,4 @@
+import AISettings from './AISettings';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 
@@ -16,5 +17,5 @@ export default function PrivateRoute({ children }: { children: React.ReactNode }
         return <Navigate to="/login" replace />;
     }
 
-    return <>{children}</>;
+    return <AISettings key={session.user.id} owner={session.user.id}>{children}</AISettings>;
 }

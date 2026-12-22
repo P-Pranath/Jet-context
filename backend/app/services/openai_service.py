@@ -1,137 +1,150 @@
-"""OpenAI API service — streaming completions with retry and fallback."""
-import asyncio
-import logging
+"""Per-request chat providers. Never read a deployment key or a caller-supplied URL."""
+import re
 import time
-from typing import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 
-from openai import AsyncOpenAI, APIError, RateLimitError
+from httpx import AsyncClient
+from fastapi import HTTPException, Request
+from openai import AsyncOpenAI, APIStatusError
 
-from app.core.config import get_settings
-
-logger = logging.getLogger("jetcontext.completions")
-settings = get_settings()
-
-_client: AsyncOpenAI | None = None
-
-
-def get_openai_client() -> AsyncOpenAI:
-    """Return a singleton async OpenAI client."""
-    global _client
-    if _client is None:
-        _client = AsyncOpenAI(
-            api_key=settings.openai_api_key,
-            base_url=settings.openai_base_url,
-        )
-    return _client
+ENDPOINTS = {
+    "openai": "https://api.openai.com/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "deepseek": "https://api.deepseek.com",
+}
+MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,110}")
 
 
-async def stream_completion(
-    messages: list[dict[str, str]],
-    model: str | None = None,
-    max_retries: int = 3,
-) -> AsyncGenerator[dict, None]:
-    """Stream a chat completion and yield dicts with token chunks and usage metadata.
+@dataclass(frozen=True)
+class Provider:
+    name: str
+    key: str = field(repr=False)
+    model: str = ""
 
-    Yields dicts of shape:
-        {"type": "token", "content": "..."}   — a text chunk
-        {"type": "done", "prompt_tokens": int, "completion_tokens": int, "total_tokens": int}
-    """
-    client = get_openai_client()
-    model = model or settings.model_name
-    attempt = 0
-    start_time = time.monotonic()
-
-    while attempt < max_retries:
-        attempt += 1
-        try:
-            stream = await client.chat.completions.create(
-                model=model,
-                messages=messages,  # type: ignore[arg-type]
-                stream=True,
-                stream_options={"include_usage": True},
-                temperature=0.3,
-                max_tokens=2048,
-            )
-
-            prompt_tokens = 0
-            completion_tokens = 0
-
-            async for chunk in stream:
-                # Usage data arrives in the final chunk
-                if chunk.usage is not None:
-                    prompt_tokens = chunk.usage.prompt_tokens
-                    completion_tokens = chunk.usage.completion_tokens
-
-                if chunk.choices:
-                    delta = chunk.choices[0].delta
-                    if delta and delta.content:
-                        yield {"type": "token", "content": delta.content}
-
-            total_tokens = prompt_tokens + completion_tokens
-            latency_ms = int((time.monotonic() - start_time) * 1000)
-
-            yield {
-                "type": "done",
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": completion_tokens,
-                "total_tokens": total_tokens,
-                "latency_ms": latency_ms,
-                "model": model,
-            }
-            return  # success — exit retry loop
-
-        except RateLimitError:
-            wait_seconds = 2 ** attempt
-            logger.warning("Request rate limit hit, retrying in %ds (attempt %d/%d)", wait_seconds, attempt, max_retries)
-            await asyncio.sleep(wait_seconds)
-
-        except APIError as exc:
-            logger.error("Completion request failed (attempt %d/%d)", attempt, max_retries)
-            if attempt >= max_retries:
-                yield {
-                    "type": "error",
-                    "content": f"OpenAI API error after {max_retries} attempts: {exc}",
-                }
-                return
-            await asyncio.sleep(1)
-
-        except Exception as exc:
-            logger.error("Unexpected completion request error")
-            yield {
-                "type": "error",
-                "content": f"Unexpected error: {exc}",
-            }
-            return
-
-    yield {
-        "type": "error",
-        "content": f"Failed after {max_retries} retries due to rate limiting.",
-    }
+    @property
+    def label(self) -> str:
+        return f"{self.name}:{self.model}"
 
 
-async def complete(
-    messages: list[dict[str, str]],
-    model: str | None = None,
-    temperature: float = 0.1,
-    max_tokens: int = 512,
-) -> str | None:
-    """Non-streaming completion for internal use (e.g., code generation).
+def provider_credentials(request: Request) -> Provider:
+    # Read the secret outside Pydantic to keep it out of validation errors.
+    name = request.headers.get("x-ai-provider", "")
+    key = request.headers.get("x-ai-key", "")
+    if name not in ENDPOINTS or not re.fullmatch(r"[!-~]{12,512}", key):
+        raise HTTPException(400, "Choose a supported AI provider and enter your API key.")
+    if key.startswith(("sb_", "eyJ", "ghp_", "github_pat_")):
+        raise HTTPException(400, "Use a model provider key, not a login or project token.")
+    if (key.startswith("gsk_") and name != "groq") or (key.startswith("AIza") and name != "gemini") or (
+        key.startswith("sk-") and name not in ("openai", "deepseek")
+    ):
+        raise HTTPException(400, "Check that the API key matches the selected provider.")
+    return Provider(name, key)
 
-    Returns the raw text response or None on failure.
-    """
-    client = get_openai_client()
-    model = model or settings.model_name
 
+def chat_provider(request: Request) -> Provider:
+    provider = provider_credentials(request)
+    model = request.headers.get("x-ai-model", "")
+    if not MODEL_ID.fullmatch(model) or provider.key in model:
+        raise HTTPException(400, "Choose a valid chat model in AI settings.")
+    return Provider(provider.name, provider.key, model)
+
+
+class ProviderError(Exception):
+    """Only fixed public messages may cross the API boundary."""
+
+
+def _failure(status: int) -> ProviderError:
+    if status in (401, 403):
+        return ProviderError("Provider access denied. Check your API key and permissions in AI settings.")
+    if status == 429:
+        return ProviderError("Provider limit reached. Check your quota or try again later.")
+    if status in (400, 404, 422):
+        return ProviderError("The provider rejected this request. Choose another chat model in AI settings.")
+    return ProviderError("The AI provider is unavailable. Please try again.")
+
+
+@asynccontextmanager
+async def _client(provider: Provider):
+    if provider.name not in ENDPOINTS or not provider.key.strip():
+        raise ProviderError("Connect your provider in AI settings.")
     try:
-        response = await client.chat.completions.create(
-            model=model,
-            messages=messages,  # type: ignore[arg-type]
-            stream=False,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        choice = response.choices[0]
-        return choice.message.content or ""
+        async with AsyncClient(trust_env=False, follow_redirects=False, timeout=60) as transport:
+            client = AsyncOpenAI(
+                api_key=provider.key,
+                base_url=ENDPOINTS[provider.name],
+                http_client=transport,
+                max_retries=0,
+                timeout=60,
+            )
+            # The SDK can inherit these from the host even with an explicit key.
+            client.organization = client.project = None
+            yield client
+    except ProviderError:
+        raise
+    except APIStatusError as exc:
+        raise _failure(exc.status_code) from None
     except Exception:
-        logger.error("Non-streaming completion failed")
-        return None
+        raise _failure(503) from None
+
+
+async def list_models(provider: Provider) -> list[str]:
+    async with _client(provider) as client:
+        page = await client.models.list()
+        models = sorted({
+            m.id for m in page.data if MODEL_ID.fullmatch(m.id) and provider.key not in m.id
+        })
+    if not models:
+        raise ProviderError("No models available. Check the provider and API key permissions.")
+    return models
+
+
+async def complete(messages: list[dict[str, str]], provider: Provider) -> str:
+    """Generate SQL using the same provider settings as the explanation."""
+    async with _client(provider) as client:
+        response = await client.chat.completions.create(
+            model=provider.model, messages=messages, stream=False,
+        )
+        content = response.choices[0].message.content or ""
+        return content if provider.key not in content else ""
+
+
+async def stream_completion(messages: list[dict[str, str]], provider: Provider):
+    start = time.monotonic()
+    async with _client(provider) as client:
+        stream = await client.chat.completions.create(
+            model=provider.model, messages=messages, stream=True,
+            stream_options={"include_usage": True},
+        )
+        prompt_tokens = completion_tokens = 0
+        received = False
+        pending = ""
+        async for chunk in stream:
+            if chunk.usage:
+                prompt_tokens = chunk.usage.prompt_tokens
+                completion_tokens = chunk.usage.completion_tokens
+            if chunk.choices and chunk.choices[0].delta.content:
+                received = True
+                # Do not persist or stream an echoed credential, even across chunks.
+                pending += chunk.choices[0].delta.content
+                if provider.key in pending:
+                    raise ProviderError("The provider returned a sensitive response. Please change your key.")
+                keep = min(len(provider.key) - 1, len(pending))
+                while keep and not pending.endswith(provider.key[:keep]):
+                    keep -= 1
+                if len(pending) > keep:
+                    yield {"type": "token", "content": pending[:len(pending) - keep]}
+                    pending = pending[len(pending) - keep:]
+        if pending:
+            yield {"type": "token", "content": pending}
+        if not received:
+            raise ProviderError("The model returned no text. Choose a chat model in AI settings.")
+        yield {
+            "type": "done",
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+            "latency_ms": int((time.monotonic() - start) * 1000),
+            "model": provider.label,
+        }

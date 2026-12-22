@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
-import { authProblem, signupStep } from '../lib/authFlow';
+import { authProblem, matchesReset, resetEventKey, signupStep } from '../lib/authFlow';
 import EmailRequest from '../components/EmailRequest';
 import { Brand, Contours } from '../components/Brand';
 import { useAuth } from '../hooks/useAuth';
@@ -42,9 +42,11 @@ export default function LoginPage({ mode }: { mode: keyof typeof copy }) {
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const [request, setRequest] = useState<{
-        email: string; kind: 'pending' | 'unknown' | 'forgot' | 'unconfirmed'
+        email: string; kind: 'pending' | 'forgot' | 'unconfirmed'
     }>();
+    const navigate = useNavigate();
     const location = useLocation();
+    const [signupNotice, setSignupNotice] = useState(location.state?.signupNotice);
     const [deleted, setDeleted] = useState(Boolean(location.state?.accountDeleted));
     const [expired, setExpired] = useState(location.search === '?confirmation=expired');
     const [updated, setUpdated] = useState(false);
@@ -56,6 +58,19 @@ export default function LoginPage({ mode }: { mode: keyof typeof copy }) {
         if (reset) void recoveryUser.then(setOwner);
     }, [reset]);
 
+    // A recovery link creates a session before the user has saved their password.
+    // Only the successful update in the other tab completes the waiting screen.
+    useEffect(() => {
+        if (updated || (!owner && request?.kind !== 'forgot')) return;
+        function onReset(event: StorageEvent) {
+            if (event.key === resetEventKey && matchesReset(event.newValue, session?.user, request?.email, owner)) {
+                setUpdated(true);
+            }
+        }
+        window.addEventListener('storage', onReset);
+        return () => window.removeEventListener('storage', onReset);
+    }, [owner, request, session, updated]);
+
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (busy) return;
@@ -64,6 +79,7 @@ export default function LoginPage({ mode }: { mode: keyof typeof copy }) {
         const password = String(fields.get('password') ?? '');
         setError('');
         setDeleted(false);
+        setSignupNotice(undefined);
         setExpired(false);
         if (reset && password !== fields.get('confirm')) {
             setError('The passwords don’t match. Please enter the same password twice.');
@@ -85,18 +101,27 @@ export default function LoginPage({ mode }: { mode: keyof typeof copy }) {
                 const result = await supabase.auth.updateUser({ password });
                 if (result.error) throw result.error;
                 setUpdated(true);
+                try {
+                    localStorage.setItem(resetEventKey, owner);
+                    localStorage.removeItem(resetEventKey);
+                } catch {
+                    // A blocked storage API must not turn a successful reset into an error.
+                }
             } else if (login) {
                 const result = await supabase.auth.signInWithPassword({ email, password });
                 if (result.error) throw result.error;
             } else {
                 const result = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: origin + '/login' } });
                 const kind = signupStep(result);
-                if (kind !== 'signed-in') setRequest({ email, kind });
+                if (kind === 'pending') setRequest({ email, kind });
+                if (kind === 'sign-in' || kind === 'existing') {
+                    navigate('/login', { replace: true, state: { email, signupNotice: kind } });
+                }
             }
         } catch (err) {
             const problem = authProblem(err);
             if (problem.resend && (login || mode === 'signup')) {
-                setRequest({ email, kind: login ? 'unconfirmed' : 'unknown' });
+                setRequest({ email, kind: 'unconfirmed' });
             } else {
                 setError(problem.text);
             }
@@ -114,7 +139,9 @@ export default function LoginPage({ mode }: { mode: keyof typeof copy }) {
                 <Check className="text-accent" size={36}/>
                 <h1>Password updated</h1>
                 <p>Your new password is ready to use.</p>
-                <Link className="auth-action btn-jet" to="/dashboard" replace>Go to dashboard <ArrowRight size={18}/></Link>
+                <Link className="auth-action btn-jet" to={session ? '/dashboard' : '/login'} replace>
+                    {session ? 'Go to dashboard' : 'Sign in'} <ArrowRight size={18}/>
+                </Link>
             </div>
         );
         if (reset && (!owner || owner !== session?.user.id)) return (
@@ -128,6 +155,11 @@ export default function LoginPage({ mode }: { mode: keyof typeof copy }) {
         if (request) return <EmailRequest {...request} onChange={() => setRequest(undefined)}/>;
         return (
             <>
+                {login && signupNotice && <div role="status" className="mb-6 rounded-xl p-4 text-sm bg-info/10">
+                    <strong className="block text-info mb-1">{signupNotice === 'existing'
+                        ? 'This email is already registered.' : 'This email may already be registered.'}</strong>
+                    Sign in with your existing password or choose Forgot password to reset it.
+                </div>}
                 {deleted && <div role="status" className="mb-6 rounded-xl p-4 text-sm bg-accent/10">
                     <strong className="text-accent">Account deleted.</strong>
                     {location.state?.cleanupPending && <p>Some files or cache entries could not be removed. Contact the site owner.</p>} Your old sign-in no longer works. <Link to="/signup" className="auth-link">Create a new account</Link> to start over.
@@ -140,7 +172,7 @@ export default function LoginPage({ mode }: { mode: keyof typeof copy }) {
                         <label htmlFor="email" className="block mb-2">Email address</label>
                         <div className="field">
                             <Mail size={17}/>
-                            <input id="email" type="email" name="email" placeholder="you@example.com" required autoComplete="email"/>
+                            <input id="email" type="email" name="email" defaultValue={location.state?.email} placeholder="you@example.com" required autoComplete="email"/>
                         </div>
                     </div>}
                     {mode !== 'forgot' && <PasswordField login={login}/>}

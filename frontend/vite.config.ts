@@ -5,8 +5,14 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(async ({ mode, command }) => {
+  const env = loadEnv(mode, process.cwd())
+  const unsafe = Object.keys(env).filter(name =>
+    /(?:SECRET|SERVICE_ROLE|PASSWORD|DATABASE_URL|REDIS_URL|API_KEY|PRIVATE_KEY|ACCESS_TOKEN)/i.test(name)
+    || /^(?:sk-|gsk_|AIza|sb_secret_|github_pat_)/.test(env[name].trim())
+  )
+  if (unsafe.length) throw new Error('Remove private credentials from public Vite variables: ' + unsafe.join(', '))
   if (command === 'build' && process.env.VERCEL === '1') {
-    const config = readConfig(loadEnv(mode, process.cwd()), true)
+    const config = readConfig(env, true)
     if (config.errors.length) {
       throw new Error('Check Vercel environment variables before deploying: ' + config.errors.join(', '))
     }

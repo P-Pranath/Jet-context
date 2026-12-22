@@ -22,7 +22,7 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> HealthResponse:
     try:
         await db.execute(text("SELECT 1"))
     except Exception as exc:
-        logger.error("Database health check failed: %s", exc)
+        logger.error("Database health check failed: %s", type(exc).__name__)
         db_status = "disconnected"
 
     try:
@@ -30,7 +30,7 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> HealthResponse:
         if not redis_ok:
             redis_status = "disconnected"
     except Exception as exc:
-        logger.error("Redis health check failed: %s", exc)
+        logger.error("Redis health check failed: %s", type(exc).__name__)
         redis_status = "disconnected"
 
     return HealthResponse(

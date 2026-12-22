@@ -58,7 +58,7 @@ async def delete_account(
                 logger.info("Deleted file: %s", ds.file_path)
             except OSError as exc:
                 cleanup_pending = True
-                logger.warning("Could not delete file %s: %s", ds.file_path, exc)
+                logger.warning("Could not delete file %s: %s", ds.file_path, type(exc).__name__)
 
         from app.services.cache_service import clear_dataset_cache
         if not await clear_dataset_cache(ds_id_str):

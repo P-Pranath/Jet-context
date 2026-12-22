@@ -1,5 +1,5 @@
 """Application configuration loaded from environment variables."""
-import os
+from urllib.parse import urlsplit
 from typing import Any, Optional
 from pydantic import field_validator
 from pydantic_settings import BaseSettings
@@ -22,11 +22,8 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     cache_ttl_seconds: int = 3600
 
-    # OpenAI (or compatible)
-    # Default URL is None (standard OpenAI), can be overridden for Groq/Gemini/Ollama
-    openai_api_key: str = ""
-    openai_base_url: Optional[str] = None
-    model_name: str = "gpt-4o-mini"
+    cors_origins: str = "https://jetcontext.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
+    database_ca_file: Optional[str] = None
 
     # Cost tracking (per 1K tokens) - default to GPT-4o-mini pricing
     input_token_cost: float = 0.00015
@@ -47,7 +44,15 @@ class Settings(BaseSettings):
     @field_validator("supabase_url")
     @classmethod
     def normalize_supabase_url(cls, value: Optional[str]) -> Optional[str]:
-        return value.strip().rstrip("/") if value else None
+        if not value:
+            return None
+        origin = value.strip().rstrip("/")
+        url = urlsplit(origin)
+        local = url.hostname in {"localhost", "127.0.0.1", "::1"}
+        if (not url.hostname or url.username or url.password or url.path or url.query or url.fragment
+                or (url.scheme != "https" and not (local and url.scheme == "http"))):
+            raise ValueError("SUPABASE_URL must be an HTTPS project origin")
+        return origin
 
     @field_validator("database_url", mode="before")
     def assemble_db_connection(cls, v: str | None, info) -> Any:

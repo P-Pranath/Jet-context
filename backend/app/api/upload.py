@@ -54,7 +54,7 @@ async def upload_csv(
         column_count = len(schema.names())
     except Exception as exc:
         os.remove(file_path)
-        logger.error("CSV profiling failed: %s", exc)
+        logger.error("CSV profiling failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Failed to parse CSV. Check the header and row format.",
@@ -130,7 +130,7 @@ async def _background_index_dataset(dataset_id: str, file_path: str):
                 index_offset += len(chunk)
         logger.info("Background indexing complete for dataset %s", dataset_id)
     except Exception as exc:
-        logger.error("Background indexing failed for dataset %s: %s", dataset_id, exc)
+        logger.error("Background indexing failed for dataset %s: %s", dataset_id, type(exc).__name__)
 
 
 @router.get("/datasets", response_model=DatasetListResponse)
@@ -226,7 +226,7 @@ async def delete_dataset(
             os.remove(file_path)
             logger.info("Deleted file: %s", file_path)
         except OSError as exc:
-            logger.warning("Could not delete file %s: %s", file_path, exc)
+            logger.warning("Could not delete file %s: %s", file_path, type(exc).__name__)
 
     await cache_service.clear_dataset_cache(str(dataset_id))
 

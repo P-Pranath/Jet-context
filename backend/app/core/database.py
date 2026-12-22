@@ -1,6 +1,7 @@
 """Async SQLAlchemy database engine and session management."""
 import ssl
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -8,24 +9,17 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-# Build connect_args for asyncpg:
-#  - SSL context for Supabase (all non-localhost connections)
-#  - Disable prepared statement cache (required for Supabase pgBouncer pooler)
-_is_remote = "localhost" not in settings.database_url and "127.0.0.1" not in settings.database_url
-
+_db = make_url(settings.database_url)
 _connect_args: dict = {}
-if _is_remote:
-    _ssl_ctx = ssl.create_default_context()
-    _ssl_ctx.check_hostname = False
-    _ssl_ctx.verify_mode = ssl.CERT_NONE          # Supabase uses self-signed certs
-    _connect_args["ssl"] = _ssl_ctx
-    # Session mode supports prepared statements, so we DON'T need to disable them.
-    # We only need the SSL context for remote connections.
-    _connect_args["ssl"] = _ssl_ctx
+if _db.host not in (None, "localhost", "::1", "127.0.0.1"):
+    _connect_args["ssl"] = ssl.create_default_context(cafile=settings.database_ca_file or None)
+if _db.port == 6543:
+    _connect_args.update(statement_cache_size=0, prepared_statement_cache_size=0)
 
 engine = create_async_engine(
     settings.database_url,
     echo=False,
+    hide_parameters=True,
     pool_size=5,
     max_overflow=10,
     pool_pre_ping=True,

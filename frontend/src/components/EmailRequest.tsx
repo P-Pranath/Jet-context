@@ -6,7 +6,7 @@ import { authProblem } from '../lib/authFlow';
 
 interface Props {
     email: string;
-    kind: 'pending' | 'unknown' | 'forgot' | 'unconfirmed';
+    kind: 'pending' | 'forgot' | 'unconfirmed';
     onChange: () => void;
 }
 
@@ -46,9 +46,9 @@ export default function EmailRequest({ email, kind, onChange }: Props) {
     return (
         <div className="space-y-5">
             <Mail className="text-accent" size={34}/>
-            <h1>{kind === 'unknown' ? 'Next steps' : forgot ? 'Check your inbox' : 'Confirm your email'}</h1>
+            <h1>{forgot ? 'Check your inbox' : 'Confirm your email'}</h1>
             <p className="wrap-anywhere">
-                {forgot ? 'If you have an account, check ' : 'If confirmation is required, check '}
+                {forgot ? 'If you have an account, check ' : 'Check '}
                 <strong className="text-text-primary">{email}</strong>
                 {forgot ? ' for a reset link.' : ' for a signup link.'}
             </p>

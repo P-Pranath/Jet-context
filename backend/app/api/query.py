@@ -33,10 +33,14 @@ async def query_dataset(
     body: QueryRequest,
     request: Request,
     dataset: Dataset = Depends(owned_dataset),
+    provider: openai_service.Provider = Depends(openai_service.chat_provider),
     db: AsyncSession = Depends(get_db),
 ) -> EventSourceResponse:
     """Accept a natural language question, optimize the prompt, and stream the LLM response via SSE."""
     owner_id = dataset.user_id
+
+    if provider.key in body.question:
+        raise HTTPException(400, "Remove your API key from the question.")
 
     # Prompt injection check
     if ai_opt.detect_prompt_injection(body.question):
@@ -65,7 +69,7 @@ async def query_dataset(
         row_count = dataset.row_count or 0
 
     # Check query cache
-    query_cache_key = make_cache_key(str(dataset_id), body.question)
+    query_cache_key = make_cache_key(str(dataset_id), body.question, provider.label)
     cached_answer = await cache_service.cache_get(query_cache_key)
 
     if cached_answer:
@@ -91,7 +95,7 @@ async def query_dataset(
     try:
         con = csv_service.get_duckdb_connection(dataset.file_path)
     except Exception as exc:
-        logger.warning("DuckDB connection failed: %s", exc)
+        logger.warning("DuckDB connection failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=422,
             detail="The saved CSV could not be read. Try uploading it again.",
@@ -104,13 +108,15 @@ async def query_dataset(
         pre_computed_result = None
         if row_count > 0:
             pre_computed_result = await compute_service.compute_answer(
-                question=body.question, con=con, columns_meta=columns_meta, row_count=row_count,
+                provider=provider, question=body.question, con=con, columns_meta=columns_meta, row_count=row_count,
             )
         filtered = ai_opt.filter_rows_duckdb(con, body.question, all_columns)
         aggregation_result = ai_opt.attempt_aggregation(con, body.question, relevant_cols, all_columns)
         data_context = ai_opt.compress_dataframe_for_context(
             con, relevant_cols, all_columns, "filtered" if filtered else "dataset"
         )
+    except openai_service.ProviderError as exc:
+        raise HTTPException(502, str(exc)) from None
     finally:
         con.close()
 
@@ -145,7 +151,7 @@ async def query_dataset(
         }
 
         try:
-            async for chunk in openai_service.stream_completion(messages):
+            async for chunk in openai_service.stream_completion(messages, provider):
                 if await request.is_disconnected():
                     logger.warning("Client disconnected mid-stream for dataset %s", dataset_id)
                     break
@@ -168,12 +174,11 @@ async def query_dataset(
                         }),
                     }
 
-                elif chunk["type"] == "error":
-                    yield {"event": "error", "data": json.dumps({"detail": "The model service is unavailable. Please retry."})}
-                    return
-
+        except openai_service.ProviderError as exc:
+            yield {"event": "error", "data": json.dumps({"detail": str(exc)})}
+            return
         except Exception:
-            logger.exception("Streaming error for dataset %s", dataset_id)
+            logger.error("Streaming error for dataset %s", dataset_id)
             yield {"event": "error", "data": json.dumps({"detail": "The response was interrupted. Please retry."})}
             return
 
@@ -200,7 +205,7 @@ async def query_dataset(
                     "completion_tokens": final_meta.get("completion_tokens", 0),
                 })
             except Exception as exc:
-                logger.error("Failed to persist query result: %s", exc)
+                logger.error("Failed to persist query result: %s", type(exc).__name__)
 
     return EventSourceResponse(event_stream())
 

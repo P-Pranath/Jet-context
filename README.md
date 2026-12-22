@@ -76,6 +76,8 @@ The hardest bug to catch is **a query that runs perfectly and answers the wrong 
 
 ## Try a three-row CSV
 
+After signing in, connect your own key in **AI settings** and select a chat model. OpenAI, Groq, Gemini and DeepSeek are supported. You can inspect a CSV without a key. Chat sends your question and selected data to the provider, which may charge your account.
+
 Save this as `returns.csv` and [upload it](https://jetcontext.vercel.app/dashboard).
 
 ```csv

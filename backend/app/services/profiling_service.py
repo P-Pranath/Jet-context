@@ -131,6 +131,7 @@ def profile_dataset(file_path: str) -> tuple[list[ColumnMeta], list[dict[str, An
                 "CREATE TABLE profile_data AS SELECT * FROM read_csv_auto(?, ignore_errors=true, sample_size=10000)",
                 [file_path],
             )
+            con.execute("SET enable_external_access=false")
             # Rename columns to match sanitized names
             db_cols = con.execute(
                 "SELECT column_name FROM information_schema.columns WHERE table_name='profile_data'"
@@ -138,7 +139,8 @@ def profile_dataset(file_path: str) -> tuple[list[ColumnMeta], list[dict[str, An
             for (orig_col,) in db_cols:
                 sanitized = _sanitize_header(orig_col)
                 if sanitized != orig_col:
-                    con.execute(f'ALTER TABLE profile_data RENAME COLUMN "{orig_col}" TO "{sanitized}"')
+                    quoted = orig_col.replace('"', '""')
+                    con.execute(f'ALTER TABLE profile_data RENAME COLUMN "{quoted}" TO "{sanitized}"')
 
             for c in categorical_cols:
                 try:
@@ -149,10 +151,10 @@ def profile_dataset(file_path: str) -> tuple[list[ColumnMeta], list[dict[str, An
                     ).fetchall()
                     top_values[c] = [_safe_value(row[0]) for row in result]
                 except Exception as exc:
-                    logger.debug("Top values query failed for column '%s': %s", c, exc)
+                    logger.debug("Top values query failed for column '%s': %s", c, type(exc).__name__)
             con.close()
         except Exception as exc:
-            logger.warning("DuckDB top-values profiling failed: %s", exc)
+            logger.warning("DuckDB top-values profiling failed: %s", type(exc).__name__)
 
     # ── Unique values for caching (capped) ──
     col_uniques: dict[str, list[Any]] = {}

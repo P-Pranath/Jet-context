@@ -1,6 +1,7 @@
 import { Brand } from './Brand';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAI } from '../lib/ai';
 import { useAuth } from '../hooks/useAuth';
 import { useAppStore } from '../lib/store';
 import { cn } from '../lib/utils';
@@ -8,6 +9,7 @@ import api from '../lib/axios';
 import { isAxiosError } from 'axios';
 import { toast } from 'sonner';
 import {
+    KeyRound,
     LayoutDashboard,
     ChevronLeft,
     ChevronRight,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react';
 
 export default function Sidebar() {
+    const ai = useAI();
     const { user, signOut } = useAuth();
     const { sidebarOpen, toggleSidebar } = useAppStore();
     const location = useLocation();
@@ -82,6 +85,14 @@ export default function Sidebar() {
                             </Link>
                         );
                     })}
+                    <button aria-label="AI settings" title="AI settings" onClick={ai.open}
+                        className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-text-secondary hover:bg-bg-hover">
+                        <KeyRound size={20} className={ai.connection ? 'text-accent shrink-0' : 'shrink-0'}/>
+                        {sidebarOpen && <span className="hidden md:block text-left min-w-0 text-sm">
+                            AI settings
+                            <span className="block truncate text-xs text-text-muted">{ai.connection?.model ?? 'No provider connected'}</span>
+                        </span>}
+                    </button>
                 </nav>
 
                 {/* Footer */}

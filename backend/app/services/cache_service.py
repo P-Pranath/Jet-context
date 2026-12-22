@@ -37,7 +37,7 @@ async def cache_get(key: str) -> Optional[Any]:
         logger.debug("Cache MISS: %s", key)
         return None
     except Exception as exc:
-        logger.warning("Redis GET failed (key=%s): %s", key, exc)
+        logger.warning("Redis GET failed (key=%s): %s", key, type(exc).__name__)
         return None
 
 
@@ -50,7 +50,7 @@ async def cache_set(key: str, value: Any, ttl: Optional[int] = None) -> None:
         await client.setex(key, ttl, payload)
         logger.debug("Cache SET: %s (TTL=%ds)", key, ttl)
     except Exception as exc:
-        logger.warning("Redis SET failed (key=%s): %s", key, exc)
+        logger.warning("Redis SET failed (key=%s): %s", key, type(exc).__name__)
 
 
 async def cache_delete(key: str) -> None:
@@ -59,7 +59,7 @@ async def cache_delete(key: str) -> None:
         client = await get_redis()
         await client.delete(key)
     except Exception as exc:
-        logger.warning("Redis DELETE failed (key=%s): %s", key, exc)
+        logger.warning("Redis DELETE failed (key=%s): %s", key, type(exc).__name__)
 
 
 async def health_check() -> bool:
@@ -87,5 +87,5 @@ async def clear_dataset_cache(dataset_id: str) -> bool:
             await client.delete(*batch)
         return True
     except Exception as exc:
-        logger.warning("Cache cleanup incomplete for %s: %s", dataset_id, exc)
+        logger.warning("Cache cleanup incomplete for %s: %s", dataset_id, type(exc).__name__)
         return False

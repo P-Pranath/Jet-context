@@ -1,3 +1,4 @@
+import { matchesReset, signupStep } from '../src/lib/authFlow.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
@@ -76,4 +77,27 @@ test('missing or expired reset credentials cannot reuse an unrelated login', asy
         const callback = recoveryCallback(new URL(path, 'https://site.example'));
         assert.equal(await callback({}), null);
     }
+});
+
+test('duplicate or ambiguous signup goes to sign-in without a confirmation prompt', () => {
+    for (const code of ['email_exists', 'user_already_exists']) {
+        assert.equal(signupStep({ error: { code } }), 'existing');
+    }
+    const user = { id: 'a', confirmation_sent_at: '2026-01-01', identities: [] };
+    assert.equal(signupStep({ data: { user } }), 'sign-in');
+    assert.equal(signupStep({ data: { user: { id: 'b' } } }), 'sign-in');
+    assert.equal(signupStep({ data: { user: { ...user, identities: [{}] } } }), 'pending');
+    assert.equal(signupStep({ data: { session: {} } }), 'signed-in');
+    assert.throws(() => signupStep({ error: new Error('rate limited') }), /rate limited/);
+});
+
+test('password completion applies only to the matching account and active request', () => {
+    const user = { id: 'a', email: 'user@example.com' };
+    assert.equal(matchesReset('a', user, 'USER@example.com'), true);
+    assert.equal(matchesReset('a', user, undefined, 'a'), true);
+    assert.equal(matchesReset('a', user, undefined, 'b'), false);
+    assert.equal(matchesReset('a', user, 'other@example.com'), false);
+    assert.equal(matchesReset('b', user, user.email), false);
+    assert.equal(matchesReset('a', undefined, user.email), false);
+    assert.equal(matchesReset(null, user, user.email), false);
 });

@@ -190,7 +190,7 @@ def attempt_aggregation(
             + "\n".join(lines)
         )
     except Exception as exc:
-        logger.warning("DuckDB aggregation failed: %s", exc)
+        logger.warning("DuckDB aggregation failed: %s", type(exc).__name__)
         return None
 
 
@@ -283,7 +283,7 @@ def compress_dataframe_for_context(
         # Write to CSV string
         return result.write_csv()
     except Exception as exc:
-        logger.warning("compress_dataframe_for_context failed: %s", exc)
+        logger.warning("compress_dataframe_for_context failed: %s", type(exc).__name__)
         return ""
 
 

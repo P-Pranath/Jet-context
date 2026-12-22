@@ -5,7 +5,6 @@ executes it safely on the dataset, and returns the exact result.
 """
 import logging
 import re
-import traceback
 from typing import Any, Optional
 
 import duckdb
@@ -121,6 +120,7 @@ async def compute_answer(
     con: duckdb.DuckDBPyConnection,
     columns_meta: list[ColumnMeta],
     row_count: int,
+    provider: openai_service.Provider,
 ) -> Optional[str]:
     """Attempt to compute an exact answer using LLM-generated DuckDB SQL.
 
@@ -180,20 +180,17 @@ async def compute_answer(
     ]
 
     # Pass 1: Generate SQL
-    raw_sql = await openai_service.complete(code_gen_prompt, temperature=0.0, max_tokens=512)
+    raw_sql = await openai_service.complete(code_gen_prompt, provider)
     if not raw_sql:
         logger.warning("SQL generation returned empty response")
         return None
 
     sql = _extract_sql(raw_sql)
-    logger.info("Generated DuckDB SQL: %s", sql)
 
     # Pass 2: Execute safely
     try:
         result = _safe_execute(sql, con)
-        serialized = _serialize_result(result)
-        logger.info("Compute result: %s", serialized[:200])
-        return serialized
+        return _serialize_result(result)
     except Exception as exc:
-        logger.warning("DuckDB execution failed: %s\nSQL was: %s\nTraceback: %s", exc, sql, traceback.format_exc())
+        logger.warning("DuckDB execution failed: %s", type(exc).__name__)
         return None

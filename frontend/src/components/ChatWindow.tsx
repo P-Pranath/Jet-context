@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Send, Loader2 } from 'lucide-react';
+import { useAI } from '../lib/ai';
 import { useChat } from '../hooks/useChat';
 import { useAppStore } from '../lib/store';
 import type { ChatMessage as ChatMessageType } from '../lib/store';
@@ -22,6 +23,7 @@ interface Props {
 
 export default function ChatWindow({ datasetId }: Props) {
     const [input, setInput] = useState('');
+    const ai = useAI();
     const { sendQuestion } = useChat(datasetId);
     const messages = useAppStore((s) => s.messages[datasetId] || []);
     const isStreaming = useAppStore((s) => s.isStreaming);
@@ -76,10 +78,9 @@ export default function ChatWindow({ datasetId }: Props) {
                     // Mark as loaded even if empty
                     loadHistory(datasetId, []);
                 }
-            } catch (err) {
+            } catch {
                 if (cancelled) return;
                 // Silently fail — empty chat is acceptable fallback
-                console.warn('Failed to load chat history:', err);
                 loadHistory(datasetId, []);
             }
         };
@@ -97,6 +98,7 @@ export default function ChatWindow({ datasetId }: Props) {
         e.preventDefault();
         const q = input.trim();
         if (!q || isStreaming) return;
+        if (!ai.connection) return ai.open();
         setInput('');
         sendQuestion(q);
     };
@@ -137,10 +139,13 @@ export default function ChatWindow({ datasetId }: Props) {
 
             {/* Input */}
             <div className="border-t border-border p-4">
-                <form onSubmit={handleSubmit} className="flex items-center gap-3">
+                {!ai.connection ? (
+                    <button type="button" onClick={ai.open} className="auth-action btn-jet text-sm">Connect your AI provider to chat</button>
+                ) : <form onSubmit={handleSubmit} className="flex items-center gap-3">
                     <input
                         aria-label="Ask a question"
                         type="text"
+                        maxLength={2000}
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         placeholder="Ask a question about your data..."
@@ -166,7 +171,7 @@ export default function ChatWindow({ datasetId }: Props) {
                             <Send className="w-4 h-4" />
                         )}
                     </button>
-                </form>
+                </form>}
             </div>
         </div>
     );

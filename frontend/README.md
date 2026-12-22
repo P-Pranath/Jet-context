@@ -26,6 +26,10 @@ All `VITE_` values are public. Keep the service role key, JWT secret, database c
 
 In Supabase Auth, enable email sign-in and new registrations. Set the site URL to `https://jetcontext.vercel.app` and allow `https://jetcontext.vercel.app/login` for confirmations and `https://jetcontext.vercel.app/reset-password` for password recovery. Rebuild after changing Vercel variables. Vercel builds check configuration and request public Supabase Auth settings. A rejected key stops the build. Check build warnings for unreachable projects or disabled email signup.
 
+## AI settings
+
+Deploy the [updated backend](../backend/README.md#upgrading-an-existing-deployment) first. Never configure an AI provider key in Vercel. Chat requires a personal key and a text chat model selected after sign-in. Users can skip setup to inspect CSVs. Refreshing, disconnecting or signing out clears the key. Do not paste a key into a question or CSV.
+
 ## Signup and email delivery
 
 1. In Supabase Authentication, enable email signup and **Confirm email** if you want a confirmation link. With confirmation disabled, a successful signup signs the user in immediately.
