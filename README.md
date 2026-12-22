@@ -7,9 +7,11 @@
 Upload a dataset, explore its columns, and ask questions in plain English.  
 JetContext can run calculations against the file and stream the answer back into chat.
 
-**[Open JetContext](https://jetcontext.vercel.app/)**　·　**[🖥️ Frontend](./frontend/)**　·　**[⚙️ Backend](./backend/)**　·　**[Local setup](#local-setup)**
+**[Live demo](https://jetcontext.vercel.app/)**　·　**[🖥️ Frontend](./frontend/)**　·　**[⚙️ Backend](./backend/)**　·　**[Local setup](#local-setup)**
 
 </div>
+
+[![JetContext homepage showing a comparison of refunds for monitors, headphones and keyboards](./docs/images/jetcontext.png)](https://jetcontext.vercel.app/)
 
 ---
 
@@ -33,17 +35,9 @@ Take a smaller example. A warehouse team uploads `returns.csv` with one row per 
 
 > **You**　Which product cost us the most in total refunds?
 
-```text
-TOTAL REFUNDS                                     USD
+> **JetContext**　Monitors, with $4,800 in refunds. That’s twice the $2,400 refunded for headphones.
 
-Monitors       ████████████████████████        $4,800
-Headphones     ████████████                    $2,400
-Keyboards      ██████                          $1,200
-```
-
-**Monitors cost twice as much in refunds as headphones.** Counting rows and summing refund amounts give the team two different priorities.
-
-*Illustrative data and chat. The bars visualize the example totals.*
+*Illustrative conversation using the sample data shown above.*
 
 ## Under the hood · From English to execution
 
