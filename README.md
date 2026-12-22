@@ -7,7 +7,7 @@
 Upload a dataset, explore its columns, and ask questions in plain English.  
 JetContext can run calculations against the file and stream the answer back into chat.
 
-**<a href="https://jetcontext.vercel.app/" target="_blank" rel="noopener noreferrer">Live demo</a>**　·　**[🖥️ Frontend](./frontend/)**　·　**[⚙️ Backend](./backend/)**　·　**[Local setup](#local-setup)**
+**[Live demo](https://jetcontext.vercel.app/)**　·　**[🖥️ Frontend](./frontend/)**　·　**[⚙️ Backend](./backend/)**　·　**[Local setup](#local-setup)**
 
 </div>
 
