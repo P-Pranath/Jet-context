@@ -1,57 +1,46 @@
-# JetContext — Frontend
+# JetContext frontend
 
-The modern, React-based frontend for JetContext.
+## Run locally
 
-## 🚀 How to Run Locally
+Use Node.js 22.13+ and start the [FastAPI backend](../backend/README.md) on port 8000. From `frontend/`, copy `.env.example` to `.env`. Fill in the Supabase project URL and one public key. Leave `VITE_API_URL` empty to use the Vite development proxy.
 
-### 1. Prerequisites
-- Node.js (v18+)
-- Backend running on `http://localhost:8000` (see the [backend guide](../backend/README.md))
-- Supabase Project (URL + Anon Key)
-
-### 2. Setup Environment Variables
-Duplicate `.env.example` to `.env` and fill in your Supabase details:
-
-```bash
-cd frontend
-cp .env.example .env
-```
-Edit `.env`:
-```ini
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-long-anon-key
-VITE_API_URL=http://localhost:8000
-```
-> **IMPORTANT:** If you don't set these, the app will show a **blank white screen**.
-
-### 3. Install & Run
-```bash
-npm install
+```sh
+npm ci
+npm test
 npm run dev
 ```
-Open `http://localhost:5173` in your browser.
 
----
+Open [localhost:5173](http://localhost:5173). Allow both `http://localhost:5173/login` and `http://localhost:5173/reset-password` in Supabase Auth for local testing.
 
-## ☁️ How to Host for Free
+## Deploy to Vercel
 
-### Option 1: Vercel (Recommended)
-1. Push your code to GitHub.
-2. Go to [Vercel](https://vercel.com) -> New Project.
-3. Import your repository.
-4. Set **Root Directory** to `frontend`.
-5. Add Environment Variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL`).
-   * Note: For `VITE_API_URL`, use your deployed backend URL (e.g., on Render).
-6. Deploy!
+Use `frontend` as the root directory, Vite as the framework, `npm run build` as the build command and `dist` as the output. Set these variables for **Production** and any **Preview** environments you use.
 
-### Option 2: Render (Static Site)
-1. Go to [Render](https://render.com) -> New -> Static Site.
-2. Connect GitHub repo.
-3. **Build Command:** `npm install && npm run build`
-4. **Publish Directory:** `dist`
-5. Add Environment Variables under "Environment".
-6. Deploy!
+| Variable | Value |
+| --- | --- |
+| `VITE_SUPABASE_URL` | The active project's HTTPS origin, without `/auth/v1` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | The project's public publishable key. For legacy projects use `VITE_SUPABASE_ANON_KEY` instead. |
+| `VITE_API_URL` | The deployed FastAPI HTTPS origin, without `/api` |
 
-### Note on Proxy
-In local development, Vite proxies `/api` to `localhost:8000`.
-In production, you must set `VITE_API_URL` to your real backend URL (e.g., `https://my-backend.onrender.com`).
+All `VITE_` values are public. Keep the service role key, JWT secret, database credentials and model keys on the backend.
+
+In Supabase Auth, enable email sign-in and new registrations. Set the site URL to `https://jetcontext.vercel.app` and allow `https://jetcontext.vercel.app/login` for confirmations and `https://jetcontext.vercel.app/reset-password` for password recovery. Rebuild after changing Vercel variables. Vercel builds check configuration and request public Supabase Auth settings. A rejected key stops the build. Check build warnings for unreachable projects or disabled email signup.
+
+## Signup and email delivery
+
+1. In Supabase Authentication, enable email signup and **Confirm email** if you want a confirmation link. With confirmation disabled, a successful signup signs the user in immediately.
+2. For public signups, configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) in Supabase with a verified sender. The built-in sender is restricted to project team members. Keep SMTP credentials out of Vercel frontend variables.
+3. Under **Confirm signup**, set the subject to **Confirm your JetContext email** and use [the confirmation template](./emails/confirm-signup.html). Keep `{{ .ConfirmationURL }}` as the link target.
+4. Test with a fresh address. If no email arrives, check Supabase Auth logs at the signup time for provider errors or rate limits, then check the SMTP provider for delivery, suppression or bounce events. Successful HTTP responses alone cannot establish delivery. Existing accounts may get a deliberately ambiguous signup response. Use sign-in, resend or password recovery as appropriate.
+
+## Password recovery
+
+In Supabase Auth, open the **Reset password** email template. Set the subject to **Reset your JetContext password** and paste [the template](./emails/reset-password.html) into the body. Keep `{{ .ConfirmationURL }}` intact so Supabase verifies the one-time link before redirecting. Vercel does not publish email templates.
+
+After deployment, request a fresh link from [Forgot password](https://jetcontext.vercel.app/forgot-password). Open it in a separate browser and confirm it shows **Choose a new password**. Save the new password, sign out and test a fresh sign-in. Opening the same email link again should offer a new reset request.
+
+## Check a deployment
+
+1. Open [login](https://jetcontext.vercel.app/login). In browser Network, signup should contact `/auth/v1/signup` and login should contact `/auth/v1/token` on your Supabase project. For **Failed to fetch**, check that the project is active and the request hostname matches the project URL. For **Invalid API key**, check that the public key belongs to that project.
+2. Confirm the email if prompted. The dashboard should load `/api/datasets` from FastAPI. If it fails, check the backend's `/health` response, database migration and matching Supabase settings.
+3. Upload the [sample CSV](../README.md#try-a-three-row-csv), verify its profile, ask both questions and reload the chat to check history. Sign out and verify the dashboard redirects to login.

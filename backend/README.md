@@ -117,7 +117,9 @@ Swagger docs at: `http://localhost:8000/docs`
 | `DATABASE_URL` | Supabase PostgreSQL connection string (Transaction pooler, port 6543) |
 | `REDIS_URL` | Upstash Redis URL (starts with `rediss://`) |
 | `OPENAI_API_KEY` | OpenAI or compatible API key |
-| `SUPABASE_JWT_SECRET` | JWT secret from Supabase dashboard |
+| `SUPABASE_URL` | Project origin for signing keys and account deletion |
+| `SUPABASE_JWT_SECRET` | Legacy HS256 projects only |
+| `SUPABASE_SERVICE_ROLE_KEY` | Account deletion, server only |
 
 ### Optional
 
@@ -150,12 +152,15 @@ Swagger docs at: `http://localhost:8000/docs`
    DATABASE_URL=postgresql+asyncpg://postgres.xxxx:PASSWORD@aws-0-us-east-1.pooler.supabase.com:6543/postgres
    ```
 
-### Get JWT Secret
-1. Go to **Project Settings** → **API** → **JWT Secret**.
-2. Copy the secret and set in `.env`:
-   ```
-   SUPABASE_JWT_SECRET=your-jwt-secret-here
-   ```
+### Configure Supabase Auth
+
+Use the same project as the frontend. Set `SUPABASE_URL` to its HTTPS origin for ES256 or RS256 verification. For legacy HS256 projects also set `SUPABASE_JWT_SECRET`. Set `SUPABASE_SERVICE_ROLE_KEY` on the API for account deletion. When configured, the API also verifies new profile IDs with the same Supabase project before creating local rows. This prevents a deleted user's old session from recreating the profile. Leave the variable unset if unavailable. Do not use a placeholder key. Keep both secrets out of the frontend.
+
+### Existing Supabase deployments
+
+Check that the five tables in the final **JetContext API-only access** section of [migration.sql](./migration.sql) belong exclusively to this app. Verify that FastAPI connects as the table owner or a role with appropriate access under row-level security. The browser only uses Supabase Auth. All table access goes through FastAPI.
+
+Apply that final section in a staging database before production. It enables row-level security and removes direct table access for the Supabase browser roles. If other clients use these tables or the API uses a restricted database role, review their policies first. Deploying frontend or backend code does not apply SQL.
 
 ### Run Migration
 1. Go to **SQL Editor** in Supabase Dashboard.
@@ -277,7 +282,9 @@ data: {"prompt_tokens": 1200, "completion_tokens": 150, "total_tokens": 1350, "s
    - `REDIS_URL`
    - `OPENAI_API_KEY`
    - `OPENAI_BASE_URL` (Optional, if using Groq/Gemini)
-   - `SUPABASE_JWT_SECRET`
+   - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`
+   - `SUPABASE_JWT_SECRET` for legacy HS256 projects only
+   - `UPLOAD_DIR` pointing to persistent storage so uploaded CSVs survive restarts
    - `MODEL_NAME` (e.g., `gpt-4o-mini`, `llama3-70b-8192`)
    - `MAX_UPLOAD_MB` = `500`
    - `CACHE_TTL_SECONDS` = `3600`

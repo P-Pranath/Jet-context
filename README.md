@@ -7,7 +7,7 @@
 Upload a dataset, explore its columns, and ask questions in plain English.  
 JetContext can run calculations against the file and stream the answer back into chat.
 
-**[🖥️ Frontend](./frontend/)**　·　**[⚙️ Backend](./backend/)**　·　**[Local setup](#local-setup)**
+**[Open JetContext](https://jetcontext.vercel.app/)**　·　**[🖥️ Frontend](./frontend/)**　·　**[⚙️ Backend](./backend/)**　·　**[Local setup](#local-setup)**
 
 </div>
 
@@ -73,6 +73,19 @@ That single chat box hides several computer science problems. Each one can chang
 | **Latency** | The [query endpoint](./backend/app/api/query.py) checks for a cached answer before doing fresh work. On a cache miss, FastAPI streams the explanation to the [chat window](./frontend/src/components/ChatWindow.tsx) over Server-Sent Events as the model writes it. |
 
 The hardest bug to catch is **a query that runs perfectly and answers the wrong question**. SQL checks can reject disallowed operations, but they can't tell whether “most” means orders, units or dollars. And if the system falls back to sampled rows, the millionth-row problem comes right back. That's why the distinction between a computed total and an inference from a sample matters.
+
+## Try a three-row CSV
+
+Save this as `returns.csv` and [upload it](https://jetcontext.vercel.app/dashboard).
+
+```csv
+product,refund_amount
+Headphones,30
+Headphones,45
+Monitors,120
+```
+
+Ask **Which product has the highest total refund?** You should get **Monitors ($120)**. Now ask **Which has the most returns?** You should get **Headphones (2)**.
 
 ## Explore the repo
 

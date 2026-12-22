@@ -8,12 +8,12 @@ export default function Layout() {
     const sidebarOpen = useAppStore((s) => s.sidebarOpen);
 
     return (
-        <div className="flex h-screen overflow-hidden bg-bg-primary">
+        <div className="flex h-dvh overflow-hidden bg-bg-primary">
             <Sidebar />
             <main
                 className={cn(
-                    'flex-1 overflow-auto transition-all duration-300',
-                    sidebarOpen ? 'ml-64' : 'ml-16'
+                    'min-w-0 flex-1 overflow-auto transition-all duration-300',
+                    sidebarOpen ? 'ml-16 md:ml-64' : 'ml-16'
                 )}
             >
                 <Outlet />
@@ -21,6 +21,8 @@ export default function Layout() {
             <Toaster
                 theme="dark"
                 position="top-right"
+                mobileOffset={{ top: 68 }}
+                closeButton
                 toastOptions={{
                     style: {
                         background: 'var(--color-bg-card)',

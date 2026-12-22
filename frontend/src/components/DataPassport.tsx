@@ -21,10 +21,10 @@ function ColumnCard({ col }: { col: ColumnMeta }) {
                     <Type className="w-3.5 h-3.5 text-warning" />
                 )}
                 <span className="text-xs font-medium truncate">{col.name}</span>
-                <span className="ml-auto text-[10px] text-text-muted font-mono">{col.dtype}</span>
+                <span className="ml-auto text-xs text-text-muted font-mono">{col.dtype}</span>
             </div>
             {isNumeric ? (
-                <div className="grid grid-cols-3 gap-1 text-[10px]">
+                <div className="grid grid-cols-3 gap-1 text-xs">
                     <div className="text-center">
                         <span className="text-text-muted block">min</span>
                         <span className="font-mono">{col.min?.toLocaleString()}</span>
@@ -41,14 +41,14 @@ function ColumnCard({ col }: { col: ColumnMeta }) {
             ) : col.top_values?.length ? (
                 <div className="flex flex-wrap gap-1">
                     {col.top_values.slice(0, 3).map((v, i) => (
-                        <span key={i} className="px-1.5 py-0.5 rounded bg-bg-hover text-[10px] text-text-secondary truncate max-w-[80px]">
+                        <span key={i} className="px-1.5 py-0.5 rounded bg-bg-hover text-xs text-text-secondary truncate max-w-[80px]">
                             {String(v)}
                         </span>
                     ))}
                 </div>
             ) : null}
             {col.null_pct > 0 && (
-                <div className="text-[10px] text-error/70">{col.null_pct}% missing</div>
+                <div className="text-xs text-error/70">{col.null_pct}% missing</div>
             )}
         </div>
     );
@@ -111,7 +111,7 @@ export default function DataPassport({ datasetId }: { datasetId: string }) {
                 <div>
                     <span className="text-xs font-medium text-text-muted block mb-2">Sample Data</span>
                     <div className="overflow-x-auto rounded-lg border border-border/50">
-                        <table className="w-full text-[10px]">
+                        <table className="w-full text-xs">
                             <thead>
                                 <tr className="bg-bg-tertiary/50">
                                     {Object.keys(profile.sample_rows[0]).map((k) => (

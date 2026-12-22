@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     output_token_cost: float = 0.0006
 
     # Supabase Auth
-    supabase_jwt_secret: str
+    supabase_jwt_secret: Optional[str] = None
     supabase_url: Optional[str] = None
     supabase_service_role_key: Optional[str] = None
 
@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     polars_max_threads: int = 4
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
+
+    @field_validator("supabase_url")
+    @classmethod
+    def normalize_supabase_url(cls, value: Optional[str]) -> Optional[str]:
+        return value.strip().rstrip("/") if value else None
 
     @field_validator("database_url", mode="before")
     def assemble_db_connection(cls, v: str | None, info) -> Any:

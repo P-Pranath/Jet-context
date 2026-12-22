@@ -1,8 +1,8 @@
 import axios from 'axios';
-import { supabase } from './supabase';
+import { apiUrl, supabase } from './supabase';
 
 const api = axios.create({
-    baseURL: import.meta.env.VITE_API_URL || '',
+    baseURL: apiUrl,
     headers: { 'Content-Type': 'application/json' },
 });
 
@@ -16,11 +16,15 @@ api.interceptors.request.use(async (config) => {
 });
 
 api.interceptors.response.use(
-    (res) => res,
-    (error) => {
+    (res) => {
+        if (res.headers['content-type']?.includes('text/html')) {
+            throw new Error('Expected API data. Check VITE_API_URL.');
+        }
+        return res;
+    },
+    async (error) => {
         if (error.response?.status === 401) {
-            supabase.auth.signOut();
-            window.location.href = '/login';
+            await supabase.auth.signOut({ scope: 'local' });
         }
         return Promise.reject(error);
     }

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status,
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.datasets import owned_dataset
 from app.core.security import get_current_user
 from app.schemas.schemas import DatasetUploadResponse, DatasetProfileResponse, DatasetListResponse, DatasetListItem
 from app.services import csv_service, profiling_service, cache_service
@@ -52,13 +53,15 @@ async def upload_csv(
         row_count = lf.select(pl.len()).collect().item()
         column_count = len(schema.names())
     except Exception as exc:
+        os.remove(file_path)
         logger.error("CSV profiling failed: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Failed to parse CSV: {exc}",
+            detail="Failed to parse CSV. Check the header and row format.",
         )
 
     if row_count == 0:
+        os.remove(file_path)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="CSV file is empty.",
@@ -161,7 +164,7 @@ async def list_datasets(
 @router.get("/datasets/{dataset_id}/profile", response_model=DatasetProfileResponse)
 async def get_profile(
     dataset_id: uuid.UUID,
-    user: dict = Depends(get_current_user),
+    dataset: Dataset = Depends(owned_dataset),
     db: AsyncSession = Depends(get_db),
 ) -> DatasetProfileResponse:
     """Return the profiling metadata for a dataset."""
@@ -186,11 +189,6 @@ async def get_profile(
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset profile not found")
 
-    ds_result = await db.execute(select(Dataset).where(Dataset.id == dataset_id))
-    dataset = ds_result.scalar_one_or_none()
-    if dataset is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset not found")
-
     return DatasetProfileResponse(
         dataset_id=dataset_id,
         row_count=dataset.row_count or 0,
@@ -204,20 +202,10 @@ async def get_profile(
 @router.delete("/datasets/{dataset_id}", status_code=status.HTTP_200_OK)
 async def delete_dataset(
     dataset_id: uuid.UUID,
-    user: dict = Depends(get_current_user),
+    dataset: Dataset = Depends(owned_dataset),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete a dataset, its profile, file on disk, and Redis caches."""
-    db_user = await csv_service.get_or_create_user(db, user["sub"], user.get("email"))
-
-    # Verify dataset exists and belongs to user
-    result = await db.execute(
-        select(Dataset).where(Dataset.id == dataset_id, Dataset.user_id == db_user.id)
-    )
-    dataset = result.scalar_one_or_none()
-    if dataset is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset not found")
-
     file_path = dataset.file_path
 
     # 1. Delete profile from DB
@@ -240,17 +228,6 @@ async def delete_dataset(
         except OSError as exc:
             logger.warning("Could not delete file %s: %s", file_path, exc)
 
-    # 4. Clear Redis caches
-    try:
-        client = await cache_service.get_redis()
-        ds_str = str(dataset_id)
-        # Profile cache
-        await client.delete(f"profile:{ds_str}")
-        # Search index
-        await client.delete(f"data:{ds_str}:rows")
-        await client.delete(f"index:{ds_str}:words")
-        logger.info("Cleared Redis caches for dataset %s", ds_str)
-    except Exception as exc:
-        logger.warning("Redis cache cleanup partial for %s: %s", dataset_id, exc)
+    await cache_service.clear_dataset_cache(str(dataset_id))
 
     return {"detail": "Dataset deleted", "dataset_id": str(dataset_id)}

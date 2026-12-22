@@ -3,14 +3,17 @@ import logging
 import os
 import re
 import uuid
+from pathlib import Path
 from typing import Optional
 
 import duckdb
 import polars as pl
 from fastapi import UploadFile
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth_users import verify_new_profile
 from app.core.config import get_settings
 from app.models.models import Dataset, User
 
@@ -47,24 +50,22 @@ def validate_file(file: UploadFile) -> None:
 async def save_upload(file: UploadFile) -> tuple[str, int]:
     """Stream the uploaded file to disk and return (path, size_bytes)."""
     os.makedirs(settings.upload_dir, exist_ok=True)
-    unique_name = f"{uuid.uuid4().hex}_{file.filename}"
+    unique_name = f"{uuid.uuid4().hex}.csv"
     dest_path = os.path.join(settings.upload_dir, unique_name)
 
     total_bytes = 0
     max_bytes = settings.max_upload_mb * 1024 * 1024
 
-    with open(dest_path, "wb") as out:
-        while True:
-            chunk = await file.read(1024 * 1024)  # 1 MB chunks
-            if not chunk:
-                break
-            total_bytes += len(chunk)
-            if total_bytes > max_bytes:
-                os.remove(dest_path)
-                raise ValueError(
-                    f"File exceeds maximum size of {settings.max_upload_mb} MB"
-                )
-            out.write(chunk)
+    try:
+        with open(dest_path, "wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise ValueError(f"File exceeds maximum size of {settings.max_upload_mb} MB")
+                out.write(chunk)
+    except BaseException:
+        Path(dest_path).unlink(missing_ok=True)
+        raise
 
     return dest_path, total_bytes
 
@@ -115,12 +116,15 @@ def get_duckdb_connection(file_path: str) -> duckdb.DuckDBPyConnection:
         "CREATE TABLE dataset AS SELECT * FROM read_csv_auto(?, ignore_errors=true, sample_size=10000)",
         [file_path],
     )
+    # The uploaded data is now in memory. Generated SQL only needs local tables.
+    con.execute("SET enable_external_access=false")
     # Sanitize column names
     cols_info = con.execute("SELECT column_name FROM information_schema.columns WHERE table_name='dataset'").fetchall()
     for (col_name,) in cols_info:
         sanitized = _sanitize_header(col_name)
         if sanitized != col_name:
-            con.execute(f'ALTER TABLE dataset RENAME COLUMN "{col_name}" TO "{sanitized}"')
+            quoted = col_name.replace('"', '""')
+            con.execute(f'ALTER TABLE dataset RENAME COLUMN "{quoted}" TO "{sanitized}"')
     return con
 
 
@@ -150,9 +154,12 @@ async def get_or_create_user(db: AsyncSession, supabase_id: str, email: Optional
     result = await db.execute(select(User).where(User.supabase_id == supabase_id))
     user = result.scalar_one_or_none()
     if user is None:
-        user = User(supabase_id=supabase_id, email=email)
-        db.add(user)
-        await db.flush()
+        await verify_new_profile(supabase_id)
+        # The first dashboard and upload can arrive concurrently.
+        await db.execute(insert(User).values(supabase_id=supabase_id, email=email)
+                         .on_conflict_do_nothing(index_elements=[User.supabase_id]))
+        result = await db.execute(select(User).where(User.supabase_id == supabase_id))
+        user = result.scalar_one()
     return user
 
 

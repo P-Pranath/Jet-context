@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { useDatasets } from '../hooks/useDatasets';
 import { useDeleteDataset } from '../hooks/useDeleteDataset';
@@ -6,7 +7,7 @@ import { formatBytes, formatDate } from '../lib/utils';
 import { FileSpreadsheet, MessageSquare, Loader2, Trash2, AlertTriangle } from 'lucide-react';
 
 export default function DatasetTable() {
-    const { data, isLoading, error } = useDatasets();
+    const { data, isLoading, error, refetch } = useDatasets();
     const deleteDataset = useDeleteDataset();
     const navigate = useNavigate();
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -14,6 +15,8 @@ export default function DatasetTable() {
     const handleDelete = async (id: string) => {
         try {
             await deleteDataset.mutateAsync(id);
+        } catch {
+            toast.error('Could not delete the dataset. Please retry.');
         } finally {
             setConfirmDeleteId(null);
         }
@@ -33,7 +36,7 @@ export default function DatasetTable() {
     if (error) {
         return (
             <div className="text-center py-12 text-text-muted text-sm glass rounded-xl p-6">
-                Failed to load datasets. Please try again.
+                Failed to load datasets. <button className="text-accent underline" onClick={() => refetch()}>Retry</button>
             </div>
         );
     }
@@ -98,41 +101,40 @@ export default function DatasetTable() {
                     <thead>
                         <tr className="bg-bg-tertiary/30">
                             <th className="text-left px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Filename</th>
-                            <th className="text-right px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Rows</th>
-                            <th className="text-right px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Columns</th>
-                            <th className="text-right px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Size</th>
-                            <th className="text-right px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Uploaded</th>
+                            <th className="hidden md:table-cell text-right px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Rows</th>
+                            <th className="hidden md:table-cell text-right px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Columns</th>
+                            <th className="hidden md:table-cell text-right px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Size</th>
+                            <th className="hidden md:table-cell text-right px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Uploaded</th>
                             <th className="text-center px-5 py-3.5 text-text-muted font-medium text-xs uppercase tracking-wider">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {data.datasets.map((ds, idx) => (
+                        {data.datasets.map((ds) => (
                             <tr
                                 key={ds.id}
                                 className="border-t border-border/50 hover:bg-bg-hover/40 transition-all duration-200"
-                                style={{ animation: `fadeIn 0.4s ease ${idx * 0.06}s both` }}
                             >
-                                <td className="px-5 py-3.5">
+                                <td className="px-2 sm:px-5 py-3.5">
                                     <div className="flex items-center gap-2.5">
-                                        <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center">
+                                        <div className="hidden sm:flex w-8 h-8 rounded-lg bg-accent/10 items-center justify-center">
                                             <FileSpreadsheet className="w-4 h-4 text-accent" />
                                         </div>
-                                        <span className="font-medium truncate max-w-[200px]">{ds.filename}</span>
+                                        <span title={ds.filename} className="font-medium truncate max-w-[26vw] sm:max-w-[200px]">{ds.filename}</span>
                                     </div>
                                 </td>
-                                <td className="px-5 py-3.5 text-right text-text-secondary font-mono text-xs">
+                                <td className="hidden md:table-cell px-5 py-3.5 text-right text-text-secondary font-mono text-xs">
                                     {ds.row_count?.toLocaleString() ?? '—'}
                                 </td>
-                                <td className="px-5 py-3.5 text-right text-text-secondary font-mono text-xs">
+                                <td className="hidden md:table-cell px-5 py-3.5 text-right text-text-secondary font-mono text-xs">
                                     {ds.column_count ?? '—'}
                                 </td>
-                                <td className="px-5 py-3.5 text-right text-text-secondary text-xs">
+                                <td className="hidden md:table-cell px-5 py-3.5 text-right text-text-secondary text-xs">
                                     {formatBytes(ds.file_size_bytes)}
                                 </td>
-                                <td className="px-5 py-3.5 text-right text-text-muted text-xs">
+                                <td className="hidden md:table-cell px-5 py-3.5 text-right text-text-muted text-xs">
                                     {formatDate(ds.created_at)}
                                 </td>
-                                <td className="px-5 py-3.5">
+                                <td className="px-2 sm:px-5 py-3.5">
                                     <div className="flex items-center justify-center gap-2">
                                         <button
                                             onClick={() => navigate(`/chat/${ds.id}`)}

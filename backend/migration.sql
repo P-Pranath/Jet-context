@@ -75,3 +75,27 @@ CREATE TABLE IF NOT EXISTS usage_logs (
 );
 
 CREATE INDEX IF NOT EXISTS ix_usage_logs_user_id ON usage_logs(user_id);
+
+-- JetContext API-only access. The browser uses Supabase for Auth only.
+-- Existing installations can apply this section separately as the table owner.
+BEGIN;
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.datasets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.dataset_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.queries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.usage_logs ENABLE ROW LEVEL SECURITY;
+
+-- Plain PostgreSQL installations may not have the Supabase client roles.
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON public.users, public.datasets, public.dataset_profiles,
+            public.queries, public.usage_logs FROM anon;
+    END IF;
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN
+        REVOKE ALL ON public.users, public.datasets, public.dataset_profiles,
+            public.queries, public.usage_logs FROM authenticated;
+    END IF;
+END;
+$$;
+COMMIT;

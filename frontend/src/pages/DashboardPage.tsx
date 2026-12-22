@@ -1,41 +1,23 @@
 import UploadZone from '../components/UploadZone';
 import DatasetTable from '../components/DatasetTable';
-import { Rocket } from 'lucide-react';
+import { useDatasets } from '../hooks/useDatasets';
 
 export default function DashboardPage() {
+    const { data } = useDatasets();
     return (
-        <div className="max-w-5xl mx-auto p-8 space-y-10">
-            {/* Header */}
-            <div className="space-y-2" style={{ animation: 'fadeIn 0.5s ease' }}>
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-accent/10 flex items-center justify-center animate-glow-pulse">
-                        <Rocket className="w-5 h-5 text-accent" />
-                    </div>
-                    <div>
-                        <h1 className="text-2xl font-bold gradient-text">Dashboard</h1>
-                        <p className="text-sm text-text-secondary">
-                            Upload a CSV and ask questions in plain English.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {/* Upload */}
-            <section style={{ animation: 'fadeIn 0.5s ease 0.1s both' }}>
-                <h2 className="text-xs font-semibold text-text-muted mb-3 uppercase tracking-widest flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-                    Upload Dataset
+        <div className="max-w-5xl mx-auto p-4 sm:p-8 lg:p-12 space-y-8">
+            <header className="pt-3">
+                <div className="eyebrow mb-3">Workspace</div>
+                <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight">Your datasets</h1>
+                <p className="text-text-secondary text-sm mt-2 leading-relaxed">Upload a CSV to start a chat or reopen a saved dataset.</p>
+            </header>
+            <UploadZone/>
+            <section>
+                <h2 className="font-semibold mb-4 flex items-center gap-3">
+                    Library
+                    {data && <span className="rounded-md bg-bg-tertiary text-text-secondary text-xs py-1 px-2">{data.total ?? data.datasets.length}</span>}
                 </h2>
-                <UploadZone />
-            </section>
-
-            {/* Datasets */}
-            <section style={{ animation: 'fadeIn 0.5s ease 0.2s both' }}>
-                <h2 className="text-xs font-semibold text-text-muted mb-3 uppercase tracking-widest flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-info animate-pulse" />
-                    Your Datasets
-                </h2>
-                <DatasetTable />
+                <DatasetTable/>
             </section>
         </div>
     );

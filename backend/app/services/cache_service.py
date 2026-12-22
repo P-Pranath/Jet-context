@@ -69,3 +69,23 @@ async def health_check() -> bool:
         return await client.ping()
     except Exception:
         return False
+
+
+async def clear_dataset_cache(dataset_id: str) -> bool:
+    """Remove profile, indexed rows and cached answers for a dataset."""
+    try:
+        client = await get_redis()
+        await client.delete(f"profile:{dataset_id}", f"data:{dataset_id}:rows",
+                            f"index:{dataset_id}:words")
+        batch = []
+        async for key in client.scan_iter(match=f"query:{dataset_id}:*", count=100):
+            batch.append(key)
+            if len(batch) >= 100:
+                await client.delete(*batch)
+                batch.clear()
+        if batch:
+            await client.delete(*batch)
+        return True
+    except Exception as exc:
+        logger.warning("Cache cleanup incomplete for %s: %s", dataset_id, exc)
+        return False

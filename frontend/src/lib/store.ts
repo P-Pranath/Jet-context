@@ -27,7 +27,7 @@ interface AppState {
     toggleSidebar: () => void;
 }
 
-export const useAppStore = create<AppState>((set, _get) => ({
+export const useAppStore = create<AppState>((set) => ({
     messages: {},
     isStreaming: false,
     historyLoaded: {},

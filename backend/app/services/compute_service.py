@@ -93,6 +93,8 @@ def _safe_execute(sql: str, con: duckdb.DuckDBPyConnection) -> Any:
     Returns the result as a Polars DataFrame.
     """
     _validate_sql(sql)
+    if len(con.extract_statements(sql)) != 1:
+        raise ValueError("Expected one SELECT statement")
     result = con.execute(sql).pl()
     return result
 

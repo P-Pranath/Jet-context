@@ -8,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
-from app.core.database import get_db
+from app.core.database import get_db, async_session_factory
+from app.core.datasets import owned_dataset
 from app.core.security import get_current_user
 from app.models.models import Dataset, DatasetProfile, Query as QueryModel
 from app.schemas.schemas import QueryRequest, QueryHistoryResponse, QueryHistoryItem, UsageSummary, ColumnMeta
@@ -31,11 +32,11 @@ async def query_dataset(
     dataset_id: uuid.UUID,
     body: QueryRequest,
     request: Request,
-    user: dict = Depends(get_current_user),
+    dataset: Dataset = Depends(owned_dataset),
     db: AsyncSession = Depends(get_db),
 ) -> EventSourceResponse:
     """Accept a natural language question, optimize the prompt, and stream the LLM response via SSE."""
-    user_id_str: str = user["sub"]
+    owner_id = dataset.user_id
 
     # Prompt injection check
     if ai_opt.detect_prompt_injection(body.question):
@@ -44,19 +45,12 @@ async def query_dataset(
             detail="Query rejected: potential prompt injection detected.",
         )
 
-    # Fetch dataset
-    ds_result = await db.execute(select(Dataset).where(Dataset.id == dataset_id))
-    dataset = ds_result.scalar_one_or_none()
-    if dataset is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset not found")
-
     # Fetch profile (cache first, then DB)
     profile_cache_key = f"profile:{dataset_id}"
     cached_profile = await cache_service.cache_get(profile_cache_key)
 
     if cached_profile:
         columns_meta = [ColumnMeta(**c) for c in cached_profile["columns"]]
-        sample_rows = cached_profile["sample_rows"]
         summary_text = cached_profile.get("summary", "")
         row_count = cached_profile["row_count"]
     else:
@@ -67,15 +61,12 @@ async def query_dataset(
         if profile_db is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset profile not found")
         columns_meta = [ColumnMeta(**c) for c in profile_db.columns_metadata]
-        sample_rows = profile_db.sample_rows
         summary_text = profile_db.summary_text or ""
         row_count = dataset.row_count or 0
 
     # Check query cache
     query_cache_key = make_cache_key(str(dataset_id), body.question)
     cached_answer = await cache_service.cache_get(query_cache_key)
-
-    db_user = await csv_service.get_or_create_user(db, user_id_str, user.get("email"))
 
     if cached_answer:
         async def cached_stream():
@@ -97,47 +88,31 @@ async def query_dataset(
     relevant_cols = ai_opt.select_relevant_columns(columns_meta, keywords)
 
     # Create DuckDB connection from CSV for aggregation / filtering / compute
-    con = None
-    all_columns: list[str] = []
     try:
         con = csv_service.get_duckdb_connection(dataset.file_path)
-        all_columns = [
-            row[0] for row in con.execute(
-                "SELECT column_name FROM information_schema.columns WHERE table_name='dataset'"
-            ).fetchall()
-        ]
     except Exception as exc:
         logger.warning("DuckDB connection failed: %s", exc)
+        raise HTTPException(
+            status_code=422,
+            detail="The saved CSV could not be read. Try uploading it again.",
+        ) from exc
 
-    # ─── Compute-First: Exact Answer via DuckDB ──────────────────
-    from app.services import compute_service
-    pre_computed_result = None
-    if con is not None and row_count > 0:
-        pre_computed_result = await compute_service.compute_answer(
-            question=body.question,
-            con=con,
-            columns_meta=columns_meta,
-            row_count=row_count,
-        )
-        if pre_computed_result:
-            logger.info("Pre-computed exact result for dataset %s", dataset_id)
+    try:
+        all_columns = [column[0] for column in con.execute("SELECT * FROM dataset LIMIT 0").description]
+        from app.services import compute_service
 
-    # Attempt row filtering via DuckDB
-    source_table = "dataset"
-    if con is not None:
-        filter_applied = ai_opt.filter_rows_duckdb(con, body.question, all_columns)
-        if filter_applied:
-            source_table = "filtered"
-
-    # Attempt pre-aggregation via DuckDB
-    aggregation_result = None
-    if con is not None:
+        pre_computed_result = None
+        if row_count > 0:
+            pre_computed_result = await compute_service.compute_answer(
+                question=body.question, con=con, columns_meta=columns_meta, row_count=row_count,
+            )
+        filtered = ai_opt.filter_rows_duckdb(con, body.question, all_columns)
         aggregation_result = ai_opt.attempt_aggregation(con, body.question, relevant_cols, all_columns)
-
-    # Compress data for context via DuckDB
-    data_context = ""
-    if con is not None:
-        data_context = ai_opt.compress_dataframe_for_context(con, relevant_cols, all_columns, source_table)
+        data_context = ai_opt.compress_dataframe_for_context(
+            con, relevant_cols, all_columns, "filtered" if filtered else "dataset"
+        )
+    finally:
+        con.close()
 
     # Build optimized prompt
     messages = await ai_opt.build_prompt(
@@ -154,13 +129,6 @@ async def query_dataset(
     prompt_text = " ".join(m["content"] for m in messages)
     estimated_tokens = estimate_tokens(prompt_text)
     logger.info("Prompt estimated at %d tokens for dataset %s", estimated_tokens, dataset_id)
-
-    # Close DuckDB connection after prompt building
-    if con is not None:
-        try:
-            con.close()
-        except Exception:
-            pass
 
     # ─── SSE Streaming Generator ────────────────────────────────
     async def event_stream():
@@ -201,22 +169,22 @@ async def query_dataset(
                     }
 
                 elif chunk["type"] == "error":
-                    yield {"event": "error", "data": json.dumps({"detail": chunk["content"]})}
+                    yield {"event": "error", "data": json.dumps({"detail": "The model service is unavailable. Please retry."})}
                     return
 
-        except Exception as exc:
+        except Exception:
             logger.exception("Streaming error for dataset %s", dataset_id)
-            yield {"event": "error", "data": json.dumps({"detail": str(exc)})}
+            yield {"event": "error", "data": json.dumps({"detail": "The response was interrupted. Please retry."})}
             return
 
         # Persist query and usage (fire-and-forget style within the generator)
         if full_answer and final_meta:
             try:
-                async with db.begin_nested():
+                async with async_session_factory.begin() as writer:
                     await cost_service.record_query(
-                        db=db,
+                        db=writer,
                         dataset_id=dataset_id,
-                        user_id=db_user.id,
+                        user_id=owner_id,
                         question=body.question,
                         answer=full_answer,
                         prompt_tokens=final_meta.get("prompt_tokens", 0),
@@ -224,7 +192,6 @@ async def query_dataset(
                         model_used=final_meta.get("model", ""),
                         latency_ms=final_meta.get("latency_ms"),
                     )
-                    await db.commit()
 
                 # Cache the answer
                 await cache_service.cache_set(query_cache_key, {
@@ -241,13 +208,13 @@ async def query_dataset(
 @router.get("/dataset/{dataset_id}/queries", response_model=QueryHistoryResponse)
 async def get_query_history(
     dataset_id: uuid.UUID,
-    user: dict = Depends(get_current_user),
+    dataset: Dataset = Depends(owned_dataset),
     db: AsyncSession = Depends(get_db),
 ) -> QueryHistoryResponse:
     """Return query history for a dataset."""
     result = await db.execute(
         select(QueryModel)
-        .where(QueryModel.dataset_id == dataset_id)
+        .where(QueryModel.dataset_id == dataset_id, QueryModel.user_id == dataset.user_id)
         .order_by(QueryModel.created_at.desc())
         .limit(50)
     )

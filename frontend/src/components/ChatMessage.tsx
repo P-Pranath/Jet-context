@@ -40,7 +40,7 @@ export default function ChatMessage({ role, content, thinking, thinkingDone, tok
             </div>
 
             {/* Content */}
-            <div className={cn('flex-1 space-y-1', isUser ? 'text-right' : '')}>
+            <div className={cn('min-w-0 flex-1 space-y-1', isUser ? 'text-right' : '')}>
                 <div
                     className={cn(
                         'inline-block px-4 py-3 rounded-2xl text-sm leading-relaxed max-w-full',
@@ -55,7 +55,7 @@ export default function ChatMessage({ role, content, thinking, thinkingDone, tok
                     )}
 
                     {/* Main content */}
-                    <div className="whitespace-pre-wrap">
+                    <div className="whitespace-pre-wrap wrap-anywhere">
                         {content || (
                             <span className="inline-flex gap-1">
                                 <span className="w-1.5 h-1.5 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: '0ms' }} />
@@ -68,15 +68,15 @@ export default function ChatMessage({ role, content, thinking, thinkingDone, tok
 
                 {/* Token metadata */}
                 {!isUser && tokens && tokens.total > 0 && (
-                    <div className="flex items-center gap-3 mt-1 text-[10px] text-text-muted">
+                    <div className="flex items-center gap-3 mt-1 text-xs text-text-muted">
                         <span>{tokens.total.toLocaleString()} tokens</span>
                         {source === 'cache' && (
-                            <span className="px-1.5 py-0.5 rounded bg-success/10 text-success text-[9px] font-medium">
+                            <span className="px-1.5 py-0.5 rounded bg-success/10 text-success text-[11px] font-medium">
                                 CACHED
                             </span>
                         )}
                         {source === 'history' && (
-                            <span className="px-1.5 py-0.5 rounded bg-accent/10 text-accent text-[9px] font-medium">
+                            <span className="px-1.5 py-0.5 rounded bg-accent/10 text-accent text-[11px] font-medium">
                                 HISTORY
                             </span>
                         )}

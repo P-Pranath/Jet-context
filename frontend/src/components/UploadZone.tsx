@@ -1,6 +1,7 @@
 import { useCallback, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Upload, FileSpreadsheet, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '../lib/utils';
 import { useUpload } from '../hooks/useUpload';
 
@@ -12,11 +13,16 @@ export default function UploadZone() {
     const inputRef = useRef<HTMLInputElement>(null);
 
     const handleFile = useCallback((file: File) => {
+        if (uploading) return;
+        setSelectedFile(null);
         if (!file.name.toLowerCase().endsWith('.csv')) {
-            return;
+            toast.error('Choose a CSV file.');
+        } else if (!file.size) {
+            toast.error('This CSV is empty.');
+        } else {
+            setSelectedFile(file);
         }
-        setSelectedFile(file);
-    }, []);
+    }, [uploading]);
 
     const handleDrop = useCallback(
         (e: React.DragEvent) => {
@@ -29,35 +35,45 @@ export default function UploadZone() {
     );
 
     const handleSubmit = async () => {
-        if (!selectedFile) return;
+        if (!selectedFile || uploading) return;
         const result = await upload(selectedFile);
         if (result) {
             navigate(`/chat/${result.dataset_id}`);
         }
-        setSelectedFile(null);
     };
 
     return (
         <div className="space-y-4">
             <div
+                role="button"
+                tabIndex={uploading ? -1 : 0}
+                aria-disabled={uploading}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        inputRef.current?.click();
+                    }
+                }}
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
                 onClick={() => inputRef.current?.click()}
                 className={cn(
-                    'relative flex flex-col items-center justify-center gap-4 p-10 rounded-2xl border-2 border-dashed cursor-pointer transition-all duration-300',
+                    'drop-pattern relative flex flex-col items-center justify-center gap-4 p-5 sm:p-10 rounded-2xl border border-dashed cursor-pointer transition-all duration-300',
                     dragOver
                         ? 'border-accent bg-accent/5 glow-accent'
-                        : 'border-border hover:border-border-hover hover:bg-bg-hover/50'
+                        : 'border-info/60 hover:border-accent hover:bg-bg-hover/50'
                 )}
             >
                 <input
                     ref={inputRef}
+                    disabled={uploading}
                     type="file"
                     accept=".csv"
                     className="hidden"
                     onChange={(e) => {
                         const f = e.target.files?.[0];
+                        e.target.value = '';
                         if (f) handleFile(f);
                     }}
                 />
@@ -66,7 +82,7 @@ export default function UploadZone() {
                     'w-14 h-14 rounded-2xl flex items-center justify-center transition-colors',
                     dragOver ? 'bg-accent/20' : 'bg-bg-tertiary'
                 )}>
-                    <Upload className={cn('w-6 h-6', dragOver ? 'text-accent' : 'text-text-muted')} />
+                    <Upload className={cn('w-6 h-6', dragOver ? 'text-accent' : 'text-info')} />
                 </div>
 
                 <div className="text-center">
@@ -78,7 +94,7 @@ export default function UploadZone() {
             </div>
 
             {selectedFile && !uploading && (
-                <div className="flex items-center justify-between p-4 rounded-xl bg-bg-card border border-border" style={{ animation: 'fadeIn 0.3s ease' }}>
+                <div className="flex flex-wrap gap-3 items-center justify-between p-4 rounded-xl bg-bg-card border border-border" style={{ animation: 'fadeIn 0.3s ease' }}>
                     <div className="flex items-center gap-3">
                         <FileSpreadsheet className="w-5 h-5 text-success" />
                         <div>
@@ -96,6 +112,7 @@ export default function UploadZone() {
                             Upload & Analyze
                         </button>
                         <button
+                            aria-label="Remove selected file"
                             onClick={() => setSelectedFile(null)}
                             className="p-2 rounded-lg hover:bg-bg-hover text-text-muted hover:text-text-primary transition-colors"
                         >

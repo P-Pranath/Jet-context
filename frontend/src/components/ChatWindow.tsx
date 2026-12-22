@@ -7,6 +7,15 @@ import ChatMessage from './ChatMessage';
 import { cn } from '../lib/utils';
 import api from '../lib/axios';
 
+interface HistoryEntry {
+    id: string;
+    created_at: string;
+    question: string;
+    answer: string | null;
+    prompt_tokens: number;
+    completion_tokens: number;
+}
+
 interface Props {
     datasetId: string;
 }
@@ -24,16 +33,18 @@ export default function ChatWindow({ datasetId }: Props) {
     useEffect(() => {
         if (historyLoaded) return;
 
+        let cancelled = false;
         const fetchHistory = async () => {
             try {
-                const res = await api.get(`/api/dataset/${datasetId}/queries`);
+                const res = await api.get<{ queries: HistoryEntry[] }>(`/api/dataset/${datasetId}/queries`);
+                if (cancelled) return;
                 const queries = res.data?.queries || [];
 
                 if (queries.length > 0) {
                     // Convert backend query records into chat messages (oldest first)
                     const historicalMessages: ChatMessageType[] = [];
                     const sorted = [...queries].sort(
-                        (a: any, b: any) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+                        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
                     );
 
                     for (const q of sorted) {
@@ -66,6 +77,7 @@ export default function ChatWindow({ datasetId }: Props) {
                     loadHistory(datasetId, []);
                 }
             } catch (err) {
+                if (cancelled) return;
                 // Silently fail — empty chat is acceptable fallback
                 console.warn('Failed to load chat history:', err);
                 loadHistory(datasetId, []);
@@ -73,6 +85,7 @@ export default function ChatWindow({ datasetId }: Props) {
         };
 
         fetchHistory();
+        return () => { cancelled = true; };
     }, [datasetId, historyLoaded, loadHistory]);
 
     // Auto-scroll
@@ -91,17 +104,19 @@ export default function ChatWindow({ datasetId }: Props) {
     return (
         <div className="flex flex-col h-full">
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-6">
                 {messages.length === 0 && (
-                    <div className="flex flex-col items-center justify-center h-full text-center space-y-4 opacity-60">
-                        <div className="w-16 h-16 rounded-2xl bg-accent/10 flex items-center justify-center">
-                            <Send className="w-7 h-7 text-accent" />
-                        </div>
-                        <div>
-                            <p className="text-sm font-medium text-text-primary">Ask anything about your data</p>
-                            <p className="text-xs text-text-muted mt-1">
-                                Try: "What are the top 5 values?" or "Show me a summary"
-                            </p>
+                    <div className="flex flex-col items-center justify-center min-h-full text-center py-4">
+                        <div className="eyebrow mb-4">Dataset chat</div>
+                        <h2 className="font-semibold text-2xl tracking-tight">What would you like to know?</h2>
+                        <p className="text-sm text-text-secondary mt-2 mb-6">Choose a starting question or write your own.</p>
+                        <div className="flex flex-wrap justify-center gap-2 max-w-md">
+                            {['Summarize this dataset', 'Which columns have missing values?', 'How many rows are there?'].map(question => (
+                                <button key={question} type="button" onClick={() => setInput(question)}
+                                    className="text-sm px-4 py-2.5 rounded-xl border border-border bg-bg-card hover:border-info hover:text-info">
+                                    {question}
+                                </button>
+                            ))}
                         </div>
                     </div>
                 )}
@@ -124,18 +139,20 @@ export default function ChatWindow({ datasetId }: Props) {
             <div className="border-t border-border p-4">
                 <form onSubmit={handleSubmit} className="flex items-center gap-3">
                     <input
+                        aria-label="Ask a question"
                         type="text"
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         placeholder="Ask a question about your data..."
                         disabled={isStreaming}
                         className={cn(
-                            'flex-1 px-4 py-3 rounded-xl bg-bg-tertiary border border-border text-sm text-text-primary placeholder-text-muted',
+                            'min-w-0 flex-1 px-3 py-3 rounded-xl bg-bg-tertiary border border-border text-sm text-text-primary placeholder-text-muted',
                             'focus:outline-none focus:border-accent/50 focus:ring-1 focus:ring-accent/20 transition-all',
                             isStreaming && 'opacity-50 cursor-not-allowed'
                         )}
                     />
                     <button
+                        aria-label="Send question"
                         type="submit"
                         disabled={isStreaming || !input.trim()}
                         className={cn(

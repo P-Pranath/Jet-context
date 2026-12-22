@@ -1,10 +1,8 @@
 import { useCallback } from 'react';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAppStore } from '../lib/store';
-import { supabase } from '../lib/supabase';
+import { apiUrl, supabase } from '../lib/supabase';
 import { toast } from 'sonner';
-
-const API_URL = import.meta.env.VITE_API_URL || '';
 
 export function useChat(datasetId: string) {
     const { addMessage, appendToLastMessage, setStreaming } = useAppStore();
@@ -31,19 +29,25 @@ export function useChat(datasetId: string) {
 
             setStreaming(true);
 
-            // Get fresh token
-            const { data: { session } } = await supabase.auth.getSession();
-            const token = session?.access_token;
-
-            if (!token) {
-                toast.error('Not authenticated. Please log in again.');
-                setStreaming(false);
-                return;
-            }
-
+            let completed = false;
             try {
-                await fetchEventSource(`${API_URL}/api/dataset/${datasetId}/query`, {
+                const { data: { session } } = await supabase.auth.getSession();
+                const token = session?.access_token;
+                if (!token) throw new Error('Please log in again.');
+
+                await fetchEventSource(`${apiUrl}/api/dataset/${datasetId}/query`, {
                     method: 'POST',
+                    openWhenHidden: true,
+                    async onopen(response) {
+                        if (!response.ok || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+                            if (response.status === 401) await supabase.auth.signOut({ scope: 'local' });
+                            if ([400, 404, 422].includes(response.status)) {
+                                const body = await response.json().catch(() => null);
+                                if (typeof body?.detail === 'string') throw new Error(body.detail);
+                            }
+                            throw new Error('Chat unavailable (HTTP ' + response.status + '). Check the API connection.');
+                        }
+                    },
                     headers: {
                         'Content-Type': 'application/json',
                         Authorization: `Bearer ${token}`,
@@ -70,6 +74,7 @@ export function useChat(datasetId: string) {
                                 break;
 
                             case 'done':
+                                completed = true;
                                 // Mark the message as complete with metadata and clear streaming
                                 useAppStore.setState((s) => {
                                     const msgs = [...(s.messages[datasetId] || [])];
@@ -91,21 +96,22 @@ export function useChat(datasetId: string) {
                                 break;
 
                             case 'error':
-                                toast.error(data.detail || 'Query failed');
-                                setStreaming(false);
-                                break;
+                                throw new Error(data.detail || 'Query failed');
                         }
                     },
                     onclose() {
-                        setStreaming(false);
+                        if (!completed) throw new Error('The response ended early. Please retry.');
                     },
                     onerror(err) {
-                        toast.error('Stream connection error');
-                        setStreaming(false);
                         throw err;
                     },
                 });
-            } catch {
+            } catch (err) {
+                const message = err instanceof Error && !(err instanceof TypeError)
+                    ? err.message : 'Cannot reach the chat service.';
+                toast.error(message);
+                appendToLastMessage(datasetId, message);
+            } finally {
                 setStreaming(false);
             }
         },

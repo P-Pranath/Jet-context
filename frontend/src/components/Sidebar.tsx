@@ -1,17 +1,17 @@
+import { Brand } from './Brand';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useAppStore } from '../lib/store';
 import { cn } from '../lib/utils';
 import api from '../lib/axios';
-import { supabase } from '../lib/supabase';
+import { isAxiosError } from 'axios';
 import { toast } from 'sonner';
 import {
     LayoutDashboard,
     ChevronLeft,
     ChevronRight,
     LogOut,
-    Rocket,
     Trash2,
     AlertTriangle,
 } from 'lucide-react';
@@ -31,16 +31,17 @@ export default function Sidebar() {
     const handleDeleteAccount = async () => {
         setDeleting(true);
         try {
-            // 1. Delete all backend data
-            await api.delete('/api/account');
-
-            // 2. Delete the Supabase auth user (signs out automatically)
-            await supabase.auth.signOut();
-
-            toast.success('Account deleted successfully');
-            navigate('/login');
-        } catch (err: any) {
-            toast.error(err?.response?.data?.detail || 'Failed to delete account');
+            const result = await api.delete('/api/account');
+            const legacySuccess = result.data?.detail === 'Account and all associated data permanently deleted'
+                && Number.isInteger(result.data.datasets_deleted);
+            if (result.data?.deleted !== true && !legacySuccess) {
+                toast.error('Account deletion could not be confirmed. Please contact support.');
+                return;
+            }
+            const signedOut = await signOut();
+            if (signedOut) navigate('/login', { replace: true, state: { accountDeleted: true, cleanupPending: result.data.cleanup_pending } });
+        } catch (err) {
+            toast.error((isAxiosError(err) && err.response?.data?.detail) || 'Failed to delete account');
         } finally {
             setDeleting(false);
             setShowDeleteConfirm(false);
@@ -51,20 +52,13 @@ export default function Sidebar() {
         <>
             <aside
                 className={cn(
-                    'fixed left-0 top-0 h-screen bg-bg-secondary border-r border-border flex flex-col transition-all duration-300 z-40',
-                    sidebarOpen ? 'w-64' : 'w-16'
+                    'fixed left-0 top-0 h-dvh bg-bg-secondary border-r border-border flex flex-col transition-all duration-300 z-40',
+                    sidebarOpen ? 'w-16 md:w-64' : 'w-16'
                 )}
             >
                 {/* Logo */}
-                <div className="flex items-center gap-3 px-4 h-16 border-b border-border">
-                    <div className="flex items-center justify-center w-8 h-8 rounded-xl bg-accent/15 animate-glow-pulse">
-                        <Rocket className="w-4 h-4 text-accent" />
-                    </div>
-                    {sidebarOpen && (
-                        <span className="text-lg font-bold gradient-text tracking-tight">
-                            JetContext
-                        </span>
-                    )}
+                <div className="flex items-center gap-3 px-4 max-md:[&_span]:hidden h-16 border-b border-border">
+                    <Brand compact={!sidebarOpen}/>
                 </div>
 
                 {/* Nav */}
@@ -75,15 +69,16 @@ export default function Sidebar() {
                             <Link
                                 key={item.path}
                                 to={item.path}
+                                aria-label={item.label}
                                 className={cn(
                                     'flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 group',
                                     active
-                                        ? 'bg-accent/12 text-accent glow-accent'
+                                        ? 'bg-accent/12 text-accent'
                                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                                 )}
                             >
                                 <item.icon className="w-5 h-5 shrink-0" />
-                                {sidebarOpen && <span className="text-sm font-medium">{item.label}</span>}
+                                {sidebarOpen && <span className="hidden md:inline text-sm font-medium">{item.label}</span>}
                             </Link>
                         );
                     })}
@@ -92,34 +87,38 @@ export default function Sidebar() {
                 {/* Footer */}
                 <div className="border-t border-border p-3 space-y-2">
                     {sidebarOpen && user && (
-                        <div className="px-2 py-1 text-xs text-text-muted truncate">
+                        <div className="hidden md:block px-2 py-1 text-xs text-text-muted truncate">
                             {user.email}
                         </div>
                     )}
 
                     {/* Delete Account */}
                     <button
+                        aria-label="Delete account"
                         onClick={() => setShowDeleteConfirm(true)}
                         className="flex items-center gap-3 w-full px-3 py-2 rounded-xl text-text-secondary hover:bg-error/10 hover:text-error transition-all duration-200 text-sm"
                     >
                         <Trash2 className="w-4 h-4 shrink-0" />
-                        {sidebarOpen && <span>Delete Account</span>}
+                        {sidebarOpen && <span className="hidden md:inline">Delete Account</span>}
                     </button>
 
                     {/* Sign Out */}
                     <button
+                        aria-label="Sign out"
                         onClick={signOut}
                         className="flex items-center gap-3 w-full px-3 py-2 rounded-xl text-text-secondary hover:bg-bg-hover hover:text-error transition-all duration-200 text-sm"
                     >
                         <LogOut className="w-4 h-4 shrink-0" />
-                        {sidebarOpen && <span>Sign Out</span>}
+                        {sidebarOpen && <span className="hidden md:inline">Sign Out</span>}
                     </button>
                 </div>
 
                 {/* Toggle */}
                 <button
+                    aria-label="Toggle sidebar"
+                    aria-expanded={sidebarOpen}
                     onClick={toggleSidebar}
-                    className="absolute -right-3 top-20 w-6 h-6 rounded-full bg-bg-tertiary border border-border flex items-center justify-center text-text-muted hover:text-accent hover:border-accent/50 transition-all duration-200"
+                    className="max-md:hidden absolute -right-3 top-20 w-6 h-6 rounded-full bg-bg-tertiary border border-border flex items-center justify-center text-text-muted hover:text-accent hover:border-accent/50 transition-all duration-200"
                 >
                     {sidebarOpen ? <ChevronLeft className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                 </button>

@@ -15,7 +15,10 @@ export default function App() {
         <Routes>
           {/* Public routes */}
           <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
+          <Route path="/login" element={<LoginPage key="login" mode="login" />} />
+          <Route path="/signup" element={<LoginPage key="signup" mode="signup" />} />
+          <Route path="/forgot-password" element={<LoginPage key="forgot" mode="forgot" />} />
+          <Route path="/reset-password" element={<LoginPage key="reset" mode="reset" />} />
 
           {/* Authenticated routes */}
           <Route
